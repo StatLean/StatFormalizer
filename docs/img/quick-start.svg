@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="44" viewBox="0 0 140 44" role="img">
+  <title>Quick start</title>
+  <rect x="1" y="2" width="138" height="40" rx="8" fill="#006c61"/>
+  <text x="58" text-anchor="middle" textLength="76" lengthAdjust="spacingAndGlyphs" y="27" fill="white" font-family="Arial, sans-serif" font-size="14" font-weight="bold">Quick start</text>
+  <path d="M104 22h15m-6-6 6 6-6 6" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Send requests through .wf/outbox and read host responses from .wf/inbox."""
+import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))      # .../.wf
+OUTBOX, INBOX, READ = (os.path.join(HERE, x) for x in ('outbox', 'inbox', 'inbox/read'))
+
+
+def load(name, default=None):
+    try:
+        with open(os.path.join(HERE, name), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def post(msg):
+    os.makedirs(OUTBOX, exist_ok=True)
+    name = f'{int(time.time() * 1000):013d}-{uuid.uuid4().hex[:6]}-{msg["kind"]}.json'
+    tmp = os.path.join(OUTBOX, '.' + name + '.tmp')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(msg, f, ensure_ascii=False)
+    os.replace(tmp, os.path.join(OUTBOX, name))
+    return name
+
+
+def unread():
+    if not os.path.isdir(INBOX):
+        return []
+    return sorted(n for n in os.listdir(INBOX) if n.endswith('.json'))
+
+
+def show(name):
+    p = os.path.join(INBOX, name)
+    with open(p, encoding='utf-8') as f:
+        m = json.load(f)
+    print(f'--- {m.get("kind")} ({m.get("t", "")})')
+    if m.get('text'):
+        print(m['text'])
+    if m.get('path'):
+        print(f'details: {m["path"]}')
+    os.makedirs(READ, exist_ok=True)
+    os.replace(p, os.path.join(READ, name))
+
+
+def cmd_status(a):
+    st = load('state.json', {})
+    print(json.dumps(st, ensure_ascii=False, indent=1))
+    n = len(unread())
+    print(f'unread messages: {n}' + (' (run: ./wf inbox)' if n else ''))
+
+
+def cmd_inbox(a):
+    names = unread()
+    if not names:
+        print('no unread messages')
+    for n in names:
+        show(n)
+
+
+def cmd_wait(a):
+    deadline = time.time() + a.timeout
+    while time.time() < deadline:
+        names = unread()
+        if names:
+            for n in names:
+                show(n)
+            return
+        time.sleep(2)
+    st = load('state.json', {})
+    print(f'no new message after {a.timeout}s; call ./wf wait again. state: {json.dumps(st, ensure_ascii=False)}')
+
+
+def text_arg(a):
+    if getattr(a, 'note_file', None):
+        with open(a.note_file, encoding='utf-8') as f:
+            return f.read()
+    return getattr(a, 'note', None) or ''
+
+
+STOOGLE_SOCKET = load('session.json', {}).get('stoogle_socket', '')
+
+
+def search_online(tool, query):
+    from urllib.parse import urlencode
+    from urllib.request import Request, urlopen
+
+    if tool == 'loogle':
+        url = 'https://loogle.lean-lang.org/json?' + urlencode({'q': query})
+    else:
+        url = 'https://www.leanexplore.com/api/v2/search?' + urlencode(
+            {'q': query, 'limit': 8, 'packages': 'Mathlib'})
+    request = Request(url, headers={'Accept': 'application/json', 'User-Agent': 'StatFormalizer'})
+    with urlopen(request, timeout=20) as response:
+        return json.loads(response.read(2_000_000))
+
+
+def search_stoogle(query):
+    import socket
+
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(100)
+        client.connect(STOOGLE_SOCKET)
+        client.sendall(json.dumps(query, ensure_ascii=False).encode() + b'\n')
+        with client.makefile('rb') as reply:
+            return json.loads(reply.readline(2_000_000))
+
+
+def cmd_search(a):
+    if not a.query.strip() or len(a.query) > 2000:
+        print('Use 1 to 2000 characters for a query.', file=sys.stderr)
+        return 2
+    try:
+        data = search_stoogle(a.query) if a.tool == 'stoogle' else search_online(a.tool, a.query)
+        if not isinstance(data, dict):
+            raise ValueError('expected a JSON object')
+        if data.get('error'):
+            raise ValueError(str(data['error'])[:400])
+        hits = data.get('hits' if a.tool == 'loogle' else 'results')
+        if not isinstance(hits, list) or any(not isinstance(h, dict) for h in hits):
+            raise ValueError('unexpected search response')
+        if data.get('commit'):
+            print('Stoogle index', data['commit'])
+        if data.get('low_confidence'):
+            print('Low confidence')
+        if not hits:
+            print('No candidates')
+        for h in hits[:8]:
+            print(h.get('name'), '—', h.get('module'))
+            detail = h.get('type') or h.get('source_text') or h.get('description') or h.get('title')
+            if detail:
+                print(str(detail)[:750])
+    except (OSError, ValueError) as e:
+        print(f'{a.tool} search failed ({e}). Check local sources with rg.', file=sys.stderr)
+        return 1
+
+
+def cmd_history(a):
+    msg = {'kind': a.cmd}
+    if a.cmd != 'history':
+        msg.update(rev=a.rev, file=a.file)
+    if a.cmd == 'restore':
+        root = os.path.dirname(HERE)
+        path = os.path.join(root, a.file)
+        if os.path.realpath(path) != path or not path.startswith(root + os.sep):
+            print('Use a relative project file path.', file=sys.stderr)
+            return 2
+        try:
+            with open(path, 'rb') as f:
+                msg['expected'] = hashlib.sha256(f.read()).hexdigest()
+        except FileNotFoundError:
+            msg['expected'] = None
+    print('requested:', post(msg))
+    print('use ./wf wait for the result')
+
+
+def cmd_check(a):
+    print('requested:', post({'kind': 'check', 'stage': a.stage}))
+    print('the result arrives in the inbox; use ./wf wait')
+
+
+def cmd_audit(a):
+    print('requested:', post({'kind': 'audit', 'note': text_arg(a)}))
+    print('the auditor runs independently; the report arrives in the inbox; use ./wf wait')
+
+
+def cmd_finish(a):
+    print('requested:', post({'kind': 'finish', 'note': text_arg(a), 'partial': a.partial}))
+    print('the host now runs the final checks; keep calling ./wf wait until you get finish_result')
+
+
+def cmd_submit(a):
+    print('requested:', post({'kind': 'submit', 'file': a.file, 'decls': a.decls, 'note': text_arg(a)}))
+    print('leave the module unchanged until the host replies in the inbox')
+
+
+def cmd_retry(a):
+    print('requested:', post({'kind': 'retry', 'id': a.task, 'note': text_arg(a)}))
+    print('the host will recheck the module before dispatch')
+
+
+def cmd_cancel(a):
+    tid = a.id or a.task
+    if not tid:
+        print('give the task id: ./wf cancel TASK')
+        return 2
+    print('requested:', post({'kind': 'cancel', 'id': tid}))
+    print('the answer arrives in the inbox')
+
+
+def cmd_report(a):
+    """Worker's terminal report; the host reads it after the session ends."""
+    tmp = os.path.join(HERE, '.result.tmp')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'status': a.status, 'notes': text_arg(a)}, f, ensure_ascii=False)
+    os.replace(tmp, os.path.join(HERE, 'result.json'))
+    print('report saved; end your turn now')
+
+
+ERR_RE = __import__('re').compile(r'^(?:(error|warning|info): )?(?:\./)?([^\s:]+\.lean):(\d+):(\d+): ?(?:(error|warning|info):)? ?(.*)$')
+OUT_CAP = 12000
+LAKE_MARK = __import__('re').compile(r'^(?:[\u2714\u2716\u26a0\u2139] \[|trace: |error: Lean exited|error: build failed|Some required targets|- [A-Z]|Build completed|Note: This linter)')
+FULL_ERRORS = 3        # Show full messages up to this count.
+BRIEF_LINES = 3
+
+
+def summarize_lean(cmd, rc, text):
+    """Keep the first errors in full and summarize repeated diagnostics."""
+    blocks, cur = [], None
+    for line in text.splitlines():
+        m = ERR_RE.match(line)
+        if m:
+            sev = m.group(1) or m.group(5) or 'error'
+            cur = {'sev': sev, 'loc': f'{m.group(2)}:{m.group(3)}', 'msg': m.group(6), 'lines': [line]}
+            blocks.append(cur)
+        elif LAKE_MARK.match(line):
+            cur = None
+        elif cur is not None and len(cur['lines']) < 60:
+            cur['lines'].append(line)
+    errors = [b for b in blocks if b['sev'] == 'error']
+    warns = [b for b in blocks if b['sev'] != 'error']
+    out = [f'$ {cmd}: {"OK" if rc == 0 else f"FAILED (exit {rc})"}; {len(errors)} errors, {len(warns)} warnings/infos']
+    for i, b in enumerate(errors):
+        out += b['lines'] if i < FULL_ERRORS else b['lines'][:BRIEF_LINES]
+    if len(errors) > FULL_ERRORS:
+        out.append(f'(errors after the first {FULL_ERRORS} show only their first {BRIEF_LINES} lines; '
+                   'every message in full: .wf-out/last-lean.log)')
+    if warns:
+        kinds = {}
+        for b in warns:
+            k = 'declaration uses sorry' if 'sorry' in b['msg'] else (b['msg'].split(':')[0][:60] or b['sev'])
+            kinds.setdefault(k, []).append(b['loc'])
+        out.append('warnings by kind:')
+        for k, locs in sorted(kinds.items(), key=lambda kv: -len(kv[1])):
+            shown = ', '.join(locs[:8]) + (f', ... ({len(locs) - 8} more)' if len(locs) > 8 else '')
+            out.append(f'  {len(locs)} x {k}: {shown}')
+    # Lean prints #check, #print and #eval results without file positions.
+    if cmd.startswith('lake lean ') and not errors and rc == 0:
+        out[1:] = text.rstrip().splitlines()
+    if not blocks and rc != 0:
+        out.append('(no Lean messages recognised; last lines of the output:)')
+        out += text.splitlines()[-40:]
+    body = '\n'.join(out)
+    if len(body) > OUT_CAP:
+        body = body[:OUT_CAP] + '\n... (output cut; the full log is in .wf-out/last-lean.log)'
+    return body
+
+
+def run_lean(cmd_list, label):
+    import subprocess
+    p = subprocess.run(cmd_list, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=os.path.dirname(HERE))
+    text = p.stdout.decode('utf-8', 'replace')
+    os.makedirs('.wf-out', exist_ok=True)
+    with open(os.path.join('.wf-out', 'last-lean.log'), 'w', encoding='utf-8') as f:
+        f.write(text)
+    print(summarize_lean(label, p.returncode, text))
+    if p.returncode == 0 and load('session.json', {}).get('role') == 'formalizer':
+        try:
+            with open(os.path.join(HERE, 'compiled'), 'x'):
+                pass
+        except FileExistsError:
+            pass
+    return p.returncode
+
+
+def cmd_lean(a):
+    return run_lean(['lake', 'lean', a.file], f'lake lean {a.file}')
+
+
+def cmd_build(a):
+    args = ['lake', 'build'] + ([a.target] if a.target else [])
+    return run_lean(args, ' '.join(args))
+
+
+def main():
+    session = load('session.json', {})
+    avail = set(session.get('commands', []))
+    ap = argparse.ArgumentParser(prog='wf')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+
+    def command(name, fn):
+        """Expose only the commands granted to this session."""
+        if name not in avail:
+            return None
+        p = sub.add_parser(name)
+        p.set_defaults(fn=fn)
+        return p
+
+    command('status', cmd_status)
+    command('inbox', cmd_inbox)
+    p = command('wait', cmd_wait)
+    if p:
+        p.add_argument('--timeout', type=int, default=session['wait_timeout'])
+    p = command('search', cmd_search)
+    if p:
+        p.add_argument('tool', choices=session['search'])
+        p.add_argument('query')
+    command('history', cmd_history)
+    for p in (command('diff', cmd_history), command('restore', cmd_history)):
+        if p:
+            p.add_argument('rev', help='checkpoint ID from ./wf history')
+            p.add_argument('file', help='project source path')
+    p = command('check', cmd_check)
+    if p:
+        p.add_argument('--stage', choices=('statements', 'final'), default='final')
+    p = command('audit', cmd_audit)
+    if p:
+        p.add_argument('--note')
+        p.add_argument('--note-file')
+    p = command('finish', cmd_finish)
+    if p:
+        p.add_argument('--partial', action='store_true', help='save incomplete work without a success report')
+        p.add_argument('--note')
+        p.add_argument('--note-file')
+    p = command('submit', cmd_submit)
+    if p:
+        p.add_argument('file', help='independent Lean module under Formal/')
+        p.add_argument('decls', nargs='+', help='fully qualified names of its open lemmas')
+        p.add_argument('--note')
+        p.add_argument('--note-file')
+    p = command('retry', cmd_retry)
+    if p:
+        p.add_argument('task')
+        notes = p.add_mutually_exclusive_group(required=True)
+        notes.add_argument('--note', help='new proof route or correction')
+        notes.add_argument('--note-file')
+    p = command('cancel', cmd_cancel)
+    if p:
+        p.add_argument('task', nargs='?', help='task id, as ./wf status lists it')
+        p.add_argument('--id')
+    p = command('report', cmd_report)
+    if p:
+        p.add_argument('--status', choices=('done', 'blocked'), required=True)
+        p.add_argument('--note')
+        p.add_argument('--note-file')
+    p = command('lean', cmd_lean)
+    if p:
+        p.add_argument('file')
+    p = command('build', cmd_build)
+    if p:
+        p.add_argument('target', nargs='?', default='')
+    a = ap.parse_args()
+    rc = a.fn(a)
+    return rc if isinstance(rc, int) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

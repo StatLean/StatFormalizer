@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+
+/private/
+/.statformalizer/
+/runs/
+/state/
+
+!/templates/report.html
+!/docs/index.html

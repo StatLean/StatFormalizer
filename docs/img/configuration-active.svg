@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="44" viewBox="0 0 140 44" role="img">
+  <title>Configuration</title>
+  <rect x="1.5" y="2.5" width="137" height="39" rx="7.5" fill="#006c61" stroke="#006c61"/>
+  <g fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13 16h4m4 0h8m-16 6h9m4 0h3m-16 6h4m4 0h8"/>
+    <circle cx="19" cy="16" r="2"/><circle cx="24" cy="22" r="2"/><circle cx="19" cy="28" r="2"/>
+  </g>
+  <text x="82" text-anchor="middle" textLength="91" lengthAdjust="spacingAndGlyphs" y="27" fill="#ffffff" font-family="Arial, sans-serif" font-size="14" font-weight="bold">Configuration</text>
+</svg>

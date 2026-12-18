@@ -1,0 +1,14 @@
+{
+  "threads_per_session": 2,
+  "worker_mib": 3072,
+  "cold_start_mib": 6144,
+  "build_mib": 2048,
+  "system_mib": 2048,
+  "pause_cpu_percent": 85,
+  "resume_cpu_percent": 70,
+  "resume_samples": 2,
+  "sample_s": 5,
+  "return_s": 30,
+  "linux_warm_file_mib": 5120,
+  "macos_warm_rss_mib": 6144
+}

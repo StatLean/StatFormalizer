@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="44" viewBox="0 0 140 44" role="img">
+  <title>Documentation</title>
+  <rect x="1.5" y="2.5" width="137" height="39" rx="7.5" fill="#f6f9f9" stroke="#bfd2d1"/>
+  <path d="M10 15q4-1.5 8 1 4-2.5 8-1v14q-4-1.5-8 1-4-2.5-8-1zM18 16v14"
+        fill="none" stroke="#006c61" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="81" text-anchor="middle" textLength="99" lengthAdjust="spacingAndGlyphs" y="27" fill="#192f3c" font-family="Arial, sans-serif" font-size="14" font-weight="bold">Documentation</text>
+</svg>

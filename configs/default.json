@@ -1,0 +1,47 @@
+{
+  "statlean": "9d93ce137e52679fd3fd715460ab189514825ac2",
+  "stoogle_fallback": "b972a0814e305fc132179660e3b2f9f1bfaf5b92",
+  "mathlib_only": {
+    "lean_toolchain": "leanprover/lean4:v4.35.0",
+    "mathlib": "56a005855ea17e0b0958f73ec801ae140b0a1679"
+  },
+  "backend": "codex",
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "auditor_effort": "high",
+  "worker_effort": "",
+  "workers": "auto",
+  "memory": "70%",
+  "cpu": "75%",
+  "lean_lsp": true,
+  "lean_lsp_version": "0.33.0",
+  "search": {
+    "stoogle": true,
+    "stoogle_device": "auto",
+    "loogle": true,
+    "leanexplore": true
+  },
+  "report_format": "html",
+  "report_template": null,
+  "runs_root": "${LW_ROOT}/.statformalizer",
+  "scratch_root": "${LW_ROOT}/.statformalizer/cache/verify",
+  "export_root": "${LW_ROOT}/formalizations",
+  "wait_timeout": 60,
+  "limits": {
+    "wall_s": null,
+    "max_audits": 6,
+    "statement_audits": 3,
+    "branch_min": 3,
+    "queue_min": 1,
+    "worker_attempts": 3,
+    "worker_min_remaining_s": 60,
+    "worker_timeout_s": null,
+    "auditor_timeout_s": null,
+    "max_formalizer_sessions": 8,
+    "quick_exit_s": 300,
+    "max_no_progress": 2,
+    "checkpoint_interval_s": 300,
+    "poll_s": 2.0,
+    "finish_grace_s": 120
+  }
+}

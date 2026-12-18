@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="576" viewBox="0 0 840 576" role="img" aria-labelledby="title desc">
+  <title id="title">Statement review and parallel proof construction in StatFormalizer</title>
+  <desc id="desc">The Formalizer submits the Lean statement to an independent Auditor, who can request revisions. Approval fixes the statement and its supporting records. The Formalizer leads the proof and optional Workers prove modules in parallel. StatFormalizer checks each merge and the final project before saving the verified result.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8 4 0 8Z" fill="#006c61"/>
+    </marker>
+    <marker id="back" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 8 4 0 8Z" fill="#945715"/>
+    </marker>
+  </defs>
+  <style>
+    text { font: 17px Arial, sans-serif; text-anchor: middle; fill: #324e5a }
+    .title { font: bold 23px Georgia, serif; fill: #192f3c }
+    .card { fill: white; stroke: #bfd4d0; stroke-width: 1.5 }
+    .flow { fill: none; stroke: #006c61; stroke-width: 2; marker-end: url(#arrow) }
+    .label { font: bold 15px Arial, sans-serif; fill: #006c61 }
+    .revision { fill: #945715 }
+    .white { fill: white }
+  </style>
+  <rect x="1" y="1" width="838" height="574" rx="16" fill="#fafbf8" stroke="#dce5e4"/>
+  <!-- Review the meaning of the statement before assigning proof work. -->
+  <rect class="card" x="28" y="26" width="310" height="102" rx="12"/>
+  <text class="title" x="183" y="63">Formalizer</text>
+  <text x="183" y="91">Writes the Lean statement</text>
+  <text x="183" y="112">and links it to the source</text>
+  <rect class="card" x="502" y="26" width="310" height="102" rx="12"/>
+  <text class="title" x="657" y="63">Auditor</text>
+  <text x="657" y="91">Checks assumptions, definitions</text>
+  <text x="657" y="112">and conclusions</text>
+  <text class="label" x="420" y="49">Review</text>
+  <path class="flow" d="M347 60H493"/>
+  <path d="M493 92H347" fill="none" stroke="#945715" stroke-width="2" marker-end="url(#back)"/>
+  <text class="label revision" x="420" y="115">Revise</text>
+  <path class="flow" d="M657 129V176"/>
+  <text class="label" x="696" y="158">PASS</text>
+  <!-- The same approval governs the main proof and every Worker assignment. -->
+  <rect x="28" y="180" width="784" height="78" rx="12" fill="#006c61"/>
+  <text class="title white" x="420" y="211">Statement approval</text>
+  <text class="white" x="420" y="237">Record the fingerprint of the approved claim, definitions and source links</text>
+  <path class="flow" d="M183 259V308"/>
+  <path class="flow" d="M657 259V308" stroke-dasharray="5 4"/>
+  <text class="label" x="717" y="288">Optional</text>
+  <rect class="card" x="28" y="312" width="310" height="90" rx="12"/>
+  <text class="title" x="183" y="347">Formalizer</text>
+  <text x="183" y="378">Develops the main proof</text>
+  <rect class="card" x="502" y="312" width="310" height="90" rx="12"/>
+  <text class="title" x="657" y="347">Workers</text>
+  <text x="657" y="378">Prove modules in parallel</text>
+  <text class="label" x="420" y="348">Check &amp; merge</text>
+  <path class="flow" d="M493 361H347"/>
+  <path class="flow" d="M183 403V450"/>
+  <!-- Final checks apply to the whole project. -->
+  <rect class="card" x="28" y="454" width="310" height="96" rx="12"/>
+  <text class="title" x="183" y="487">Final checks</text>
+  <text x="183" y="514">Build the project and check</text>
+  <text x="183" y="535">axioms and approval records</text>
+  <text class="label" x="420" y="492">Passed</text>
+  <path class="flow" d="M347 505H493"/>
+  <rect x="502" y="454" width="310" height="96" rx="12" fill="#d6f4e9" stroke="#85bfb0" stroke-width="1.5"/>
+  <text class="title" x="657" y="491">Verified result</text>
+  <text x="657" y="522">Lean project and report</text>
+</svg>

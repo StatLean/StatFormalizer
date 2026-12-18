@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="44" viewBox="0 0 140 44" role="img">
+  <title>Home</title>
+  <rect x="1.5" y="2.5" width="137" height="39" rx="7.5" fill="#f6f9f9" stroke="#bfd2d1"/>
+  <g fill="none" stroke="#006c61" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m34 21 9-8 9 8m-16-1v10h5v-6h4v6h5V20"/>
+  </g>
+  <text x="82" text-anchor="middle" textLength="41" lengthAdjust="spacingAndGlyphs" y="27" fill="#192f3c" font-family="Arial, sans-serif" font-size="14" font-weight="bold">Home</text>
+</svg>

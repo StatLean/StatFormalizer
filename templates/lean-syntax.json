@@ -1,0 +1,68 @@
+{
+  "Parameters and logic": [
+    {
+      "title": "Universal quantifier",
+      "example": "∀ x : α, P x",
+      "description": "For every `x` of type `α`, `P x` holds. In Types, Lean also writes the theorem’s parameters after a leading `∀`."
+    },
+    {
+      "title": "Implicit argument",
+      "example": "{α : Type u}",
+      "description": "Lean usually infers `α` from context. A hypothesis in braces, such as `{h : P}`, still requires a proof of `P`."
+    },
+    {
+      "title": "Typeclass argument",
+      "example": "[MeasurableSpace Ω]",
+      "description": "Lean looks for a required structure or property in context. Here the theorem requires a choice of measurable sets on `Ω`."
+    },
+    {
+      "title": "Function or implication",
+      "example": "α → β",
+      "description": "A function takes an input of type `α` to an output of type `β`. For propositions, `P → Q` means that `P` implies `Q`, and `P ↔ Q` means both implications hold."
+    },
+    {
+      "title": "Existence",
+      "example": "∃ x, P x ∧ Q x",
+      "description": "`∃ x` means “there exists an `x`” and `∧` means “and”. Here the same `x` must satisfy both conditions."
+    },
+    {
+      "title": "Function expression",
+      "example": "fun x => x + 1",
+      "description": "This gives a function by specifying its output for each input. Here it sends `x` to `x + 1`."
+    }
+  ],
+  "Types and conversions": [
+    {
+      "title": "Types and propositions",
+      "example": "α : Type u",
+      "description": "Here `α` is a type, such as a space of outcomes, and `x : α` means that `x` belongs to it. For a proposition `P : Prop`, the notation `h : P` gives a proof of `P`."
+    },
+    {
+      "title": "Universe parameter",
+      "example": "Type*  ·  Type u_1",
+      "description": "A universe level tells Lean where a type sits in its hierarchy of types. The star leaves it unnamed. Lean may show the level as `u_1` or list it after the declaration name as `.{u_1}`. It adds no mathematical assumption."
+    },
+    {
+      "title": "Coercion",
+      "example": "↑x",
+      "description": "Lean converts `x` to the expected type. For example, a point of the unit interval can be used as its underlying real number."
+    }
+  ],
+  "Measures and integrals": [
+    {
+      "title": "Integration",
+      "example": "∫ x, f x ∂μ",
+      "description": "Integrate `f` with respect to the measure `μ`. The notation `∂μ` plays the role of `dμ`. For a probability measure, this integral gives the expectation when `f` is integrable."
+    },
+    {
+      "title": "Nonnegative integral",
+      "example": "∫⁻ x, f x ∂μ",
+      "description": "The raised minus marks the integral of a function with values in `ℝ≥0∞` (`ENNReal`). The result can be infinite."
+    },
+    {
+      "title": "Almost everywhere",
+      "example": "∀ᵐ x ∂μ, P x",
+      "description": "The points where `P x` fails have measure zero under `μ`. Similarly, `f =ᵐ[μ] g` means that `f` and `g` agree almost everywhere under `μ`."
+    }
+  ]
+}
