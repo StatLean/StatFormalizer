@@ -189,6 +189,10 @@ and builds the complete project with Lean.
   </a>
 </p>
 
+StatFormalizer builds on the hypothesis-disciplined formalization workflow
+introduced in [Wei et al. (2026)](https://arxiv.org/abs/2606.20642), extending
+it to the formalization and interactive review of statistical research papers.
+
 ## Example output
 
 The [credible set example](examples/credible-set.md) illustrates why the
