@@ -9,7 +9,7 @@
 <style>
 :root{
   --fg:#192f3c;--sub:#597078;--teal:#006c61;--edge:#dce5e4;--soft:#edf7f3;--hit:#c4e9dd;
-  --paper:#fafbf8;--warn:#fff3dd;--ochre:#90510b;--pad:clamp(20px,2.35vw,42px);--split:39%;
+  --paper:#fafbf8;--warn:#fff3dd;--ochre:#90510b;--pad:clamp(20px,2.35vw,42px);--split:42%;
   --mono:"SFMono-Regular",Consolas,"Liberation Mono","DejaVu Sans Mono",MathLetters,monospace;
   --serif:Georgia,"Times New Roman",MathLetters,serif;
 }
@@ -66,7 +66,8 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .scopeLinks{display:flex;flex-wrap:wrap;column-gap:6px;align-items:baseline}
 .scopeLinks .param{font-weight:600}
 .scopeOrigin{color:var(--ochre)}
-.formula{display:inline-block;max-width:100%;vertical-align:middle;overflow-x:auto;overflow-y:hidden;padding:.08em 0}
+.formula{display:inline-block;max-width:100%;vertical-align:middle;overflow-x:auto;overflow-y:hidden;padding:.06em .16em}
+.formula>.katex{white-space:normal}
 .formula.display{display:block;text-align:center;margin:.35em 0}
 .formula.numbered{display:flex;align-items:center;gap:.65em;margin:.55em 0;padding:.35em 0;text-align:left}
 .formula.numbered>.katex,.formula.numbered>.katex-display{min-width:0;flex:1;text-align:center;line-height:1.8}
@@ -86,7 +87,9 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .sourceLine{display:grid;grid-template-columns:minmax(2em,max-content) minmax(0,1fr);align-items:baseline;gap:10px;margin:2px -12px;padding:7px 12px 7px 7px;border-left:3px solid transparent}
 .partNo,.sourceLine>span:first-child{white-space:nowrap;overflow-wrap:normal;word-break:keep-all;font-weight:400;font-style:italic;color:var(--sub);text-align:center}
 .phrase,.lead,.clauseLink{color:inherit}
-.lead{text-decoration:underline dotted #a1b8b2}
+.lead,.clauseLink.precise{text-decoration:underline dotted #7da39e}
+.lead.trace .formula{border-bottom:1px dotted #7da39e}
+.lead.trace[aria-current] .formula{border-color:transparent}
 /* KaTeX overlays empty layout boxes on fractions. Keep the symbols clickable. */
 #passage .katex-html *{pointer-events:none}
 #passage .katex-html .quantSymbol,#passage .quantSymbol *{pointer-events:auto}
@@ -100,7 +103,10 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .partNo:hover{text-decoration:underline;text-decoration-thickness:1px}
 .sourceLine:not(.whole) .phrase[aria-current],.phrase[aria-current] .formula,.lead[aria-current]{background:var(--hit);box-decoration-break:clone;color:#0a473e}
 .lead[aria-current],.phrase[aria-current] .lead{text-decoration:none}
-.leanClause:hover:not(:has(a:hover)),.leanClause[aria-current]{background:var(--hit);box-decoration-break:clone}
+.leanClause:hover:not(:has(a:hover)),.leanClause[aria-current],.paired,.paired .formula{background:var(--hit);box-decoration-break:clone}
+.leanClause{cursor:pointer}
+#defpanel .leanClause{border-bottom:1px dotted var(--teal)}
+#defpanel .leanClause[aria-current]{color:#064f43}
 .leanClause:focus-visible{outline:2px solid var(--teal)}
 .bindingList{display:grid;align-content:start;gap:6px;margin-top:10px}
 .bindingList a{display:grid;grid-template-columns:minmax(4em,auto) 1fr;gap:14px;padding:8px 10px;border-radius:5px;background:var(--soft);color:inherit}
@@ -108,8 +114,6 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .bindingList code{color:var(--teal);font-weight:600}
 .bindingList small{display:block;color:var(--sub);margin-bottom:3px}
 .guide{font-size:13px;line-height:1.55;color:var(--sub);margin:20px 0}
-#coverage{border-top:1px solid var(--edge);padding-top:16px;font-size:13px;color:var(--teal)}
-#coverage span::before{content:"·";margin:0 9px}
 #notice{font-size:13px;color:var(--sub);margin:10px 0}
 .missing,.alert,.unused,.notice{color:var(--ochre);background:var(--warn)}
 .alert{padding:9px 11px;margin-top:9px;border-left:3px solid #cb812c}
@@ -216,6 +220,23 @@ aside.large{height:min(var(--panel-max),max(54dvh,calc(var(--panel-height,0px) +
 dialog{border:1px solid var(--edge);border-radius:12px;width:min(92vw,570px);color:var(--fg);padding:25px}
 dialog p{margin:16px 0}
 dialog::backdrop{background:#17292e50}
+#revisions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px var(--pad);background:var(--paper);border-top:1px solid var(--edge);font-size:13px}
+#revisions.pending{color:var(--ochre);background:var(--warn)}
+#revisions button,.revisionLink{font-size:13px;font-weight:600;color:var(--teal)}
+#revisions button:hover,.revisionLink:hover{text-decoration:underline}
+#compare{margin-left:auto}
+#changesDialog{width:min(94vw,1000px);max-height:90dvh}
+#changesDialog h3,.finding h3{font-size:15px;margin:14px 0 7px}
+#changesDialog section,.finding{border-top:1px solid var(--edge);margin:12px 0}
+#changesDialog p,.finding p{font-size:14px;margin:8px 0}
+.versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.versions>div{border-radius:7px;padding:12px 14px;background:#fbf5ec;color:#845317}
+.versions>div+div{background:var(--soft);color:var(--teal)}
+.versions pre{margin-top:6px;font-size:13px;color:var(--fg)}
+.versions mark{background:#ffddb7;color:inherit}
+.versions>div+div mark{background:#bfe7d9}
+.revisionLink{margin:3px 12px 3px 0;text-align:left}
+@media(max-width:700px){.versions{grid-template-columns:minmax(0,1fr)}#revisions{gap:6px 10px}}
 @media(min-width:1101px) and (max-height:970px){
  #listing{--base:clamp(14px,1.025vw,15px)}
  .group+.group{margin-top:.68em}
@@ -223,7 +244,6 @@ dialog::backdrop{background:#17292e50}
 }
 @media(min-width:821px){
  main:has(aside:not([hidden])) .guide{display:none}
- main:has(aside:not([hidden])) #coverage{margin-top:19px;padding-top:10px}
  .sourceLine{padding-block:5px}
 }
 @media(max-width:1100px){
@@ -379,6 +399,13 @@ body.resizing,body.resizing *{user-select:none!important;cursor:var(--drag-curso
 #results a:hover,#results a:focus-visible{background:var(--soft)}
 .module{margin:6px 0 2px;padding-left:var(--gutter);font:inherit;color:var(--sub)}
 .sourceLine.unnumbered{display:block;padding-left:12px}
+.sourceLine.unnumbered:has(.formula.display)>div{text-wrap:balance}
+.sourceLine .formula{text-wrap:wrap}
+.traceHeading{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px}
+.traceHeading small{margin-left:auto}
+@media(min-width:821px){
+ aside:has(.traceHeading ~ .traceHeading){--panel-default:clamp(250px,34dvh,380px)}
+}
 .partNo.long{max-width:9em;white-space:normal;overflow-wrap:anywhere}
 .scope{margin:12px 0;padding:10px 14px;border-left:3px solid #c28b41;background:#fff8ed;font-size:14px}
 .scope strong{font-size:13px;color:#794611}
@@ -452,6 +479,11 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
     </section>
   </div>
   <button id="review" aria-haspopup="dialog"><span class="dot"></span><span id="verdict"></span></button>
+</div>
+<div id="revisions" hidden>
+  <select id="version" aria-label="Report version" hidden></select>
+  <span id="phase"></span>
+  <button id="compare" aria-haspopup="dialog" hidden>View changes</button>
 </div></header>
 <main>
   <nav id="source" aria-label="Source statement">
@@ -467,7 +499,6 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
     <p id="notice" hidden></p>
     <div id="passage" lang="en"></div>
     <p class="guide"></p>
-    <p id="coverage"></p>
     <div id="unlinked"></div>
   </nav>
   <div class="divider" id="paneDivider" role="separator" tabindex="0" aria-controls="source" aria-label="Source pane size" aria-orientation="vertical"></div>
@@ -529,18 +560,28 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
   <div class="row"><h2 id="about">Review details</h2><form method="dialog"><button class="smallBtn">Close</button></form></div>
   <div id="record"></div>
 </dialog>
+<dialog id="changesDialog" aria-labelledby="changesTitle">
+  <div class="row"><h2 id="changesTitle">Changes since initial approval</h2><form method="dialog"><button class="smallBtn">Close</button></form></div>
+  <div id="changesBody"></div>
+</dialog>
 <noscript>Enable JavaScript to use this offline reader or export the Markdown report.</noscript>
 <script type="application/json" id="data">{{REPORT_JSON}}</script>
 <script type="application/json" id="lean-syntax">{{LEAN_SYNTAX_JSON}}</script>
 <script>
 'use strict'
-const report = JSON.parse(document.getElementById('data').textContent)
+const latest = JSON.parse(document.getElementById('data').textContent)
+const initialView = !!latest.initial && new URL(location.href).searchParams.get('view')==='initial'
+const report = initialView ? latest.initial : latest
+const baselineLabel = latest.compares_previous ? 'Previous' : 'Initial'
+const pending = report.terminal==='needs_review'
+const preview = pending || report.terminal==='initial'
 const credit=report.attribution || {review:'Auditor',clauses:'Formalizer'}
 const mains = report.items.filter(i => i.role === 'main').map(r=>{
   const variables=(r.variables || []).map(v=>({
     ...v, repeated:r.variables.some(b=>b!==v && b.name===v.name)
   }))
-  return {...r,variables,binders:[...r.binders,...variables]}
+  const links=(r.links || []).map((item,j)=>({...item,key:'m'+j}))
+  return {...r,links,variables,binders:[...r.binders,...variables]}
 })
 const partial=report.terminal==='partial'
 const statusLabels={verified:'Verified',proved:'Proved',counterexample_verified:'Counterexample verified',incomplete:'Incomplete'}
@@ -657,10 +698,13 @@ function lean(source, path = [], binders = null, owner = current, positions=null
   code.append(source.slice(pos))
   return code
 }
-function sourcePanel(r, path = []) {
+function sourcePanel(r, path = [], active=[]) {
   const source = r.source || r.type || ''
-  const panel = text('div', node('div', 'origin', locationOf(r)), text('pre', lean(source, path)))
-  if(r.source && r.type && r.role!=='main' && !isLibrary(path.at(-1))){
+  const links=rows[current]?.links.filter(l=>l.definition===r.name) || []
+  const ranges=excerptRanges(source,links.map(l=>[l.key,l.lean]))
+  const code=annotate(source,ranges,current,(a,b)=>lean(source.slice(a,b),path).childNodes,active)
+  const panel = text('div', node('div', 'origin', locationOf(r)), text('pre', code))
+  if(!active.length && r.source && r.type && r.role!=='main' && !isLibrary(path.at(-1))){
     panel.append(node('div','origin',r.lean_signature?'Lean signature':'Lean type'),
       text('pre',lean(r.lean_signature || r.type,path)))
   }
@@ -796,12 +840,13 @@ function excerptRanges(source,excerpts,suffix=source){
 function clauseRanges(r,source){
   if(!r.conclusion) return []
   const clauses=r.clauses.flatMap((c,j)=>c.lean ? [['c'+(j+1),c.lean]] : [])
+  for(const l of r.links) if(!l.definition) clauses.push([l.key,l.lean])
   return excerptRanges(source,clauses,r.conclusion)
 }
 // Lean indents every nested implication and conjunction. Reflow deep printed
 // types only. Leave source code and expressions with layout-sensitive syntax intact.
 function compactType(value){
-  if(!value || !/\n {12}/.test(value) || /["«]|--|\/-|\b(?:let|match|do|by|where)\b/.test(value)) return value
+  if(!value || !/\n {6}/.test(value) || /["«]|--|\/-|\b(?:let|match|do|by|where)\b/.test(value)) return value
   const [head,...lines]=value.split('\n')
   const out=[head]
   for(const raw of lines){
@@ -825,22 +870,19 @@ function variablePositions(r,source){
   for(const v of r.variables) for(const n of v.offsets) positions.set(chars[n],v)
   return positions
 }
-function statementCode(r,i,original){
-  const source=original===r.signature ? original : compactType(original)
-  const ranges=clauseRanges(r,source)
+function annotate(source,ranges,i,piece,active=null){
   const code=text('code')
-  const positions=variablePositions(r,source)
-  const piece=(a,b)=>signatureCode(r,i,source.slice(a,b),original,positions,a).childNodes
   let at=0
   for(const {start,end,key} of ranges){
     code.append(...piece(at,start))
     const span=node('span','leanClause',...piece(start,end))
     span.dataset.clause=key
+    if(active?.includes(key)) span.setAttribute('aria-current','true')
     for(const a of span.querySelectorAll('a.def:not([data-argument])'))
       a.href=route(i,[key,a.dataset.definition])
     span.tabIndex=0
     span.setAttribute('role','link')
-    span.title='Show source clause '+key.slice(1)
+    span.title='Show source phrase'
     span.onkeydown=e=>{
       if(e.target===span && e.key==='Enter') go(route(i,[key]),'lean')
     }
@@ -848,6 +890,14 @@ function statementCode(r,i,original){
     at=end
   }
   code.append(...piece(at))
+  return code
+}
+function statementCode(r,i,original){
+  const source=original===r.signature ? original : compactType(original)
+  const ranges=clauseRanges(r,source)
+  const positions=variablePositions(r,source)
+  const piece=(a,b)=>signatureCode(r,i,source.slice(a,b),original,positions,a).childNodes
+  const code=annotate(source,ranges,i,piece)
   // Keep the source condition when following a definition in a named hypothesis.
   const hypotheses=r.binders.filter(b=>b.is_prop && b.name && b.type)
     .map(b=>[binderKey(b),b.name+' : '+b.type])
@@ -875,7 +925,7 @@ function setMode(value) {
     let header=value==='source' && (r.signature || r.lean_signature)
     if(header && r.variables?.length && !variablePositions(r,header))
       header=r.lean_signature || r.type
-    if(header && r.signature && r.lean_signature && r.clauses.some(c=>c.lean) &&
+    if(header && r.signature && r.lean_signature &&
        !clauseRanges(r,header).length && clauseRanges(r,r.lean_signature).length)
       header=r.lean_signature
     block.replaceChildren(statementCode(r,i,header || r.type || r.full_type || 'Type unavailable'))
@@ -950,8 +1000,20 @@ function buildStatements() {
     }
   }
 }
+function linkedExcerpts(i,path){
+  const links=rows[i]?.links || []
+  const focus=links.find(l=>l.key===path[0])
+  if(focus) return links.filter(l=>l.phrase===focus.phrase)
+  const name=defs[path.at(-1)]?.name
+  return name ? links.filter(l=>l.path?.includes(name)) : []
+}
+function matchesExcerpt(a,links){
+  return links.some(l=>l.key===a.dataset.clause ||
+    l.path?.includes(defs[a.dataset.definition]?.name))
+}
 function selectStatements() {
   const bindings=activeBindings()
+  const excerpts=linkedExcerpts(current,trail)
   const chosen=bindings?.map(v=>v.i) || groups.get(activeGroup)?.indices || [current]
   for(const a of q('#assumptions').querySelectorAll('a')){
     if(a.hash===route(current,trail.slice(0,1)) || bindings?.some(v=>a.hash===route(v.i,[v.key]))) a.setAttribute('aria-current','true')
@@ -967,9 +1029,10 @@ function selectStatements() {
     const links=Array.from(block.querySelectorAll('a,.leanClause'))
     const scoped=trail[0]!==focus && links.some(a=>a.dataset.definition===focus && a.dataset.argument===trail[0])
     const clause=trail.length>1 && block.querySelector('.leanClause[data-clause="'+trail[0]+'"]')
-    const matches=a=>bindings ? bindings.some(v=>v.rank===0 && v.i===i && v.key===a.dataset.binder) :
-      (a.dataset.definition || a.dataset.binder || a.dataset.clause)===focus &&
-      (!scoped || a.dataset.argument===trail[0]) && (!clause || clause.contains(a))
+    const matches=a=>bindings ? bindings.some(v=>v.i===i && (v.rank===0 ? v.key===a.dataset.binder :
+      v.rank===-1 && matchesExcerpt(a,linkedExcerpts(i,[v.key])))) :
+      matchesExcerpt(a,excerpts) || ((a.dataset.definition || a.dataset.binder || a.dataset.clause)===focus &&
+      (!scoped || a.dataset.argument===trail[0]) && (!clause || clause.contains(a)))
     const precise=selected && links.some(matches)
     block.classList.toggle('selected',selected && !precise && !bindings && !block.closest('.whole'))
     for(const a of links){
@@ -1003,7 +1066,10 @@ function setPicker(r) {
   const group = text('optgroup')
   group.label = 'Statement'
   group.append(new Option('Conclusion','c'))
-  if(r.clauses.length>1) r.clauses.forEach((c,j)=>group.append(new Option('Clause '+(j+1),'c'+(j+1))))
+  r.clauses.forEach((c,j)=>{
+    if(r.clauses.length>1 || c.lean) group.append(new Option('Clause '+(j+1),'c'+(j+1)))
+  })
+  for(const l of r.links) group.append(new Option(l.lean,l.key))
   if(activeBindings()) group.append(new Option('Shared conditions',trail[0]))
   for (const b of r.binders) group.append(new Option(binderName(b),binderKey(b)))
   q('#pick').replaceChildren(group)
@@ -1029,21 +1095,21 @@ function selectedPart(i) {
   return caption(part)+(part.indices.length>1?' · '+(part.indices.indexOf(i)+1)+' of '+part.indices.length:'')
 }
 function linkedText(lead, fragment=null) {
-  const intro=fragment ? node('span','phrase') : text('p')
+  const intro=fragment ? node('span','phrase') : text('span')
   function plain(s){
     if(!s) return
     const content=typeset(s)
     if(!fragment) intro.append(content)
     else intro.append(link(content,fragment.indices.length===1 ? fragment.indices[0] : fragment.id,
-      fragment.clause ? [fragment.clause] : [],'clauseLink'))
+      fragment.clause ? [fragment.clause] : [],fragment.precise?'clauseLink precise':'clauseLink'))
   }
   const refs=new Map()
-  for(const [i,row] of rows.entries()) for(const b of row.binders) {
+  for(const [i,row] of rows.entries()) for(const b of [...row.links,...row.binders]) {
     if(!b.phrase || !lead.includes(b.phrase)) continue
     if(fragment && (!fragment.indices.includes(i) || targets[targetIndex].lead?.includes(b.phrase))) continue
     if(!refs.has(b.phrase)) refs.set(b.phrase,[])
-    const rank=b.visibility==='instance_implicit' ? 2 : b.is_prop ? 0 : 1
-    refs.get(b.phrase).push({i,key:binderKey(b),name:binderName(b),rank})
+    const rank=b.key ? -1 : b.visibility==='instance_implicit' ? 2 : b.is_prop ? 0 : 1
+    refs.get(b.phrase).push({i,key:b.key || binderKey(b),name:b.lean || binderName(b),rank})
   }
   let offset=0
   for(const [phrase,links] of [...refs].sort(([a],[b])=>lead.indexOf(a)-lead.indexOf(b))){
@@ -1051,9 +1117,11 @@ function linkedText(lead, fragment=null) {
     links.sort((a,b)=>a.rank-b.rank)
     const a=link(typeset(phrase),links[0].i,[links[0].key],'lead')
     a.bindings=links
-    if(links.filter(v=>v.rank===0).length>1){
+    const traces=links.filter((v,j)=>v.rank===-1 && links.findIndex(other=>v.i===other.i)===j)
+    if(traces.length) a.classList.add('trace')
+    if(traces.length>1 || (!traces.length && links.filter(v=>v.rank===0).length>1)){
       a.dataset.shared='s'+shared.size
-      shared.set(a.dataset.shared,links)
+      shared.set(a.dataset.shared,traces.length?traces:links)
       a.href=route(links[0].i,[a.dataset.shared])
     }
     plain(lead.slice(offset,start))
@@ -1066,12 +1134,17 @@ function linkedText(lead, fragment=null) {
 const shared=new Map()
 const activeBindings=()=>shared.get(trail[0])
 function markLead(){
+  const excerpts=linkedExcerpts(current,trail)
   for(const a of q('#passage').querySelectorAll('.lead')){
     const choice=a.bindings.find(v=>v.i===current && v.key===trail[0]) ||
                  a.bindings.find(v=>v.i===current) || a.bindings[0]
-    if(!a.dataset.shared) a.href=route(choice.i,[choice.key])
+    if(!a.dataset.shared){
+      const primary=a.bindings.find(v=>v.i===choice.i && v.rank===-1) || choice
+      a.href=route(primary.i,[primary.key])
+    }
     a.title=a.bindings.filter(v=>v.i===choice.i).map(v=>v.name).join(', ')
-    if((choice.i===current && choice.key===trail[0]) || (a.dataset.shared && a.dataset.shared===trail[0])) a.setAttribute('aria-current','true')
+    const match=a.bindings.some(v=>v.i===current && excerpts.some(l=>l.key===v.key))
+    if(match || (choice.i===current && choice.key===trail[0]) || (a.dataset.shared && a.dataset.shared===trail[0])) a.setAttribute('aria-current','true')
     else a.removeAttribute('aria-current')
   }
 }
@@ -1081,7 +1154,7 @@ function citationText(value){
     .replace(/^Task\/source\/book\.(?:txt|pdf)\s*[,;:]\s*/i,'').trim()
 }
 function sourceTitle(book,index){
-  const raw=book.book || ''
+  const raw=(book.book || '').replace(/\s*\(PDF (pp?\.\s*[\d–-]+)\)\.?$/i,', $1')
   const location=raw.match(/^(.+?)\s+\(([^()]*\.[a-zA-Z]{2,5}(?:,\s*[^()]+)?)\)$/) ||
     raw.match(/^(.+?),\s+([^,\s]+\/[^,\s]+\.[a-zA-Z]{2,5}(?:,.*)?)$/)
   const heading=citationText(location?.[1] || raw) || (targets.length>1 ? 'Result '+(index+1) : report.task || 'Statement')
@@ -1188,7 +1261,8 @@ function buildSource(book) {
   passage.replaceChildren()
   shared.clear()
   q('#unlinked').replaceChildren()
-  if(book.lead) passage.append(linkedText(book.lead))
+  const continuous=book.parts.length===1 && !book.parts[0].label
+  if(book.lead && !continuous) passage.append(text('p',linkedText(book.lead)))
   const indexByName=new Map(rows.map((r,i)=>[r.name,i]))
   groups.clear()
   parts=[]
@@ -1197,6 +1271,7 @@ function buildSource(book) {
     const part={index,label:source.label,id:'g'+index,indices:[]}
     parts.push(part)
     const copy=text('div')
+    if(continuous && book.lead) copy.append(linkedText(book.lead),' ')
     for(const phrase of source.phrases){
       const indices=phrase.decls.map(n=>indexByName.get(n)).filter(i=>i!==undefined)
       const id='f'+fragments.length
@@ -1204,7 +1279,10 @@ function buildSource(book) {
       if(indices.length===1){
         const clauses=rows[indices[0]].clauses
         const matches=clauses.map((c,j)=>c.clause===phrase.text && (c.part||'')===(source.label||'')?j+1:0).filter(Boolean)
-        if(clauses.length>1 && matches.length===1) f.clause='c'+matches[0]
+        if(matches.length===1){
+          f.precise=!!clauses[matches[0]-1].lean
+          if(clauses.length>1 || f.precise) f.clause='c'+matches[0]
+        }
       }
       fragments.push(f)
       if(indices.length>1) groups.set(id,f)
@@ -1238,9 +1316,6 @@ function buildSource(book) {
   if(context.childElementCount>1) passage.append(context)
   const missing=fragments.filter(f=>!f.indices.length)
   const orphan=rows.filter((r,i)=>!linked(i).length)
-  q('#coverage').replaceChildren(text('strong',(fragments.length-missing.length)+' / '+fragments.length+
-    (fragments.length===1?' clause linked':' clauses linked')),
-    node('span','muted',rows.length+' Lean statement'+(rows.length===1?'':'s')))
   q('.guide').textContent=parts.some(p=>p.label)?
     'Select a part label or a phrase. Select a Lean name to inspect its meaning.':
     'Select a phrase or a Lean name to see how they correspond.'
@@ -1308,7 +1383,7 @@ function selectSource(i) {
     if(a.dataset.route===route(i,trail.slice(0,1))) a.setAttribute('aria-current','true')
     else a.removeAttribute('aria-current')
   }
-  const specific=q('.lead[aria-current]') || /^[bq]/.test(trail[0]) || isLibrary(trail[0])
+  const specific=q('.lead[aria-current]') || /^[bqm]/.test(trail[0]) || isLibrary(trail[0])
   for(const f of fragments){
     const a=q('[data-fragment="'+f.id+'"]')
     const hit=activeGroup ? (f.id===activeGroup || f.part.id===activeGroup) : f.indices.includes(i)
@@ -1380,6 +1455,13 @@ function sharedConditions(bindings) {
   let parameters=false
   for(const {i,key} of bindings) {
     const row=rows[i], b=row.binders.find(b=>binderKey(b)===key)
+    if(key.startsWith('m')){
+      const snippets=linkedExcerpts(i,[key]).map(l=>text('code',l.lean))
+      const a=link(short(row.name),i,[key])
+      a.append(text('span',...snippets.flatMap(s=>[s,text('br')])))
+      list.append(a)
+      continue
+    }
     if(!b.is_prop && !parameters){
       list.append(node('div','eyebrow','Parameters'))
       parameters=true
@@ -1403,10 +1485,44 @@ function explanation(r) {
   const back=node('div','mini',link('Conclusion',current,['c']))
   for(const id of trail.slice(0,-1)) {
     if (id==='c') continue
-    const name=/^c\d+$/.test(id)?'Clause '+id.slice(1):defs[id]?short(defName(defs[id])):binderName(r.binders.find(b=>binderKey(b)===id))
+    const name=/^m\d+$/.test(id)?'Source phrase':/^c\d+$/.test(id)?'Clause '+id.slice(1):defs[id]?short(defName(defs[id])):binderName(r.binders.find(b=>binderKey(b)===id))
     back.append(' / ',link(name,current,trail.slice(0,trail.indexOf(id)+1)))
   }
-  if(binder?.variable){
+  if(/^m\d+$/.test(key)){
+    const links=linkedExcerpts(current,trail)
+    left.append(label('Source phrase'),text('h3',typeset(links[0].phrase)))
+    const notes=new Set(links.map(l=>l.evidence).filter(Boolean))
+    if(!notes.size){
+      const c=r.clauses.find(c=>c.clause.includes(links[0].phrase))
+      if(c) notes.add(c.evidence)
+    }
+    for(const note of notes) left.append(prose(note))
+    const shown=new Set()
+    for(const l of links){
+      if(!l.definition){
+        right.append(label('Lean conclusion · '+locationOf(r)),text('pre',lean(l.lean,[key],r.binders)))
+        continue
+      }
+      if(shown.has(l.definition)) continue
+      shown.add(l.definition)
+      const path=l.path.map(name=>exact.get(name))
+      const d=defs[path.at(-1)]
+      const panel=sourcePanel(d,path,links.map(v=>v.key))
+      const title=panel.firstChild
+      title.classList.add('traceHeading')
+      title.replaceChildren()
+      for(const [j,id] of path.entries()){
+        if(j) title.append(' → ')
+        title.append(link(text('code',defName(defs[id])),current,path.slice(0,j+1)))
+      }
+      title.append(text('small',locationOf(d)))
+      right.append(panel)
+    }
+    if(!notes.size && shown.size===1){
+      const reading=defs[exact.get(links.find(l=>l.definition).definition)].review?.book_text
+      if(reading) left.append(prose(reading))
+    }
+  } else if(binder?.variable){
     const v=binder, witness=v.quantifier==='∃'
     const title=witness?'Existential witness':'Universal variable'
     left.append(node('div','binderTitle',text('code',binderName(v)),label(title+' · '+originLabel(r,v))))
@@ -1430,7 +1546,7 @@ function explanation(r) {
     const heading=node('div','binderTitle',text('code',binderName(binder)),
       label((binder.is_prop?'Assumption':'Parameter')+' · '+originLabel(r,binder)))
     left.append(heading,prose(binder.evidence))
-    const usage=typeof binder.effectively_used==='boolean' ? (binder.effectively_used?'Used in the proof':'Unused in the proof') : 'Proof use unknown'
+    const usage=preview ? 'Proof pending' : typeof binder.effectively_used==='boolean' ? (binder.effectively_used?'Used in the proof':'Unused in the proof') : 'Proof use unknown'
     const meta=node('span',unused(binder)?'unused':'muted',['Argument '+binder.binder,visibility(binder),usage].filter(Boolean).join(' · '))
     right.append(node('div','row',meta,back),text('pre',anonymous(binder)?'':binderName(binder)+' : ',lean(binder.type||'Unavailable',trail,r.binders)))
     const related=new Set(Array.from(right.querySelectorAll('a.def'),a=>a.dataset.definition))
@@ -1485,7 +1601,7 @@ function explanation(r) {
   }
   if(!defs[key] && r.review.task_scope && (!binder || taskBinder(r,binder)))
     left.append(scopeNote(r.review.task_scope,[current]))
-  if(!binder && !isLibrary(key) && ids.size) right.append(definitionLinks(ids,key))
+  if(!binder && !isLibrary(key) && !key.startsWith('m') && ids.size) right.append(definitionLinks(ids,key))
   return node('div','pair',left,right)
 }
 function parameters(r){
@@ -1503,7 +1619,7 @@ function parameters(r){
   for(const b of r.binders){
     const key=binderKey(b)
     const name=link(binderName(b),current,[key],'inspect')
-    const usage=b.variable?'—':typeof b.effectively_used==='boolean'?(b.effectively_used?'Used':'Unused'):'Unknown'
+    const usage=b.variable?'—':preview?'Pending':typeof b.effectively_used==='boolean'?(b.effectively_used?'Used':'Unused'):'Unknown'
     const row=node('tr','part',text('td',name,text('small',visibility(b))),
       text('td',lean(b.type || 'Unavailable',[key],r.binders)),
       node('td',taskBinder(r,b)?'scopeOrigin':'',originLabel(r,b)),text('td',usage))
@@ -1538,8 +1654,11 @@ function checks(r){
   group('Verification')
   if(partial) add('Run','Partial results')
   if(r && r.status) add('Declaration status',statusLabels[r.status])
-  if(info.stage==='final' && typeof info.passed==='boolean') add('Lean verification',info.passed?'PASS':'FAIL')
-  add('Statement audit',report.verdict)
+  if(preview) add('Run',report.status)
+  if(!preview && info.stage==='final' && typeof info.passed==='boolean') add('Lean verification',info.passed?'PASS':'FAIL')
+  add(info.audit_stage==='alarm'?'Hypothesis review':'Statement audit',report.verdict)
+  if(report.statements_unchanged) add('Comparison','Statements and source correspondence unchanged since '+
+    (report.compares_previous?'the previous version':'initial approval'))
   add('Build warnings for sorry',info.sorry_warnings)
   if(!r && mains.every(row=>Array.isArray(row.axioms))){
     const axioms=[...new Set(mains.flatMap(row=>row.axioms))].sort()
@@ -1559,9 +1678,9 @@ function checks(r){
   if(r){
     add('Declaration',r.name)
     add('Source file',locationOf(r))
-    if(!partial || r.status==='proved')
+    if(!preview && (!partial || r.status==='proved'))
       add('Unused assumptions here',r.binders.filter(unused).map(binderName).join(', ')||'None')
-    add('Axioms',Array.isArray(r.axioms)?r.axioms.join(', ')||'None':'Unavailable')
+    if(!preview) add('Axioms',Array.isArray(r.axioms)?r.axioms.join(', ')||'None':'Unavailable')
     if(r.counterexample){
       add('Verified negation',r.counterexample.name)
       add('Negation axioms',r.counterexample.axioms.join(', ')||'None')
@@ -1606,7 +1725,7 @@ function inspect(r) {
   }
   q('#pick').value=trail.at(-1)
   q('#focusLabel').textContent=selectedPart(current)
-  q('#tabs [value="proof"]').textContent=r.counterexample?'Counterexample':r.status==='incomplete'?'Source':'Proof'
+  q('#tabs [value="proof"]').textContent=preview?'Lean source':r.counterexample?'Counterexample':r.status==='incomplete'?'Source':'Proof'
   for(const button of q('#tabs').children) button.setAttribute('aria-pressed',String(button.value===tab))
   const body=node('div','widePanel')
   if(tab==='parameters') body.append(parameters(r))
@@ -1633,6 +1752,7 @@ function inspect(r) {
   else if(tab==='checks') body.append(auditReading(r),checks(r))
   panel.replaceChildren(tab==='explain'?explanation(r):body)
   panel.scrollTop=0
+  if(tab==='explain') reveal(panel,panel.querySelector('.leanClause[aria-current]'))
   selectStatements()
 }
 function resizePanel(large,scroll=true){
@@ -1668,6 +1788,7 @@ function activate(page){
   q('nav').scrollTop=q('#result').scrollTop=0
 }
 function show(origin='url'){
+  for(const el of document.querySelectorAll('.paired')) el.classList.remove('paired')
   const path=location.hash.slice(1).split('/')
   const page=/^t\d+$/.test(path[0]) ? Number(path.shift().slice(1)) : 0
   const index=targets[page] ? page : 0
@@ -1690,6 +1811,7 @@ function show(origin='url'){
   const r=rows[pos]
   trail=path.filter((key,j)=>(/^\d+$/.test(key)&&defs[key])||(j===0&&(key==='c'||
     (/^c[1-9]\d*$/.test(key) && r.clauses[Number(key.slice(1))-1]) ||
+    r.links.some(l=>l.key===key) ||
     (shared.get(key)?.[0].i===pos && path.length===1) || r.binders.some(b=>binderKey(b)===key))))
   if(!trail.length) trail=['c']
   setPicker(r)
@@ -1750,12 +1872,99 @@ function findEntries(){
   })
   if(!results.childElementCount) results.append(text('p','No matches.'))
 }
-if(report.notice){
+function targetLink(id, dialog){
+  const i=targets.findIndex(t=>t.id===id)
+  if(i<0) return text('span',id)
+  const button=node('button','revisionLink',sourceTitles[i].menu+' ↗')
+  button.onclick=()=>{ dialog.close(); go(route('',[],i),'target') }
+  return button
+}
+function highlight(code, other){
+  if(code==null) return node('p','muted','No visible declaration')
+  if(!other || other===code) return text('pre',code)
+  let start=0, end=0
+  const limit=Math.min(code.length,other.length)
+  while(start<limit && code[start]===other[start]) start++
+  while(start+end<limit && code.at(-end-1)===other.at(-end-1)) end++
+  return text('pre',code.slice(0,start),text('mark',code.slice(start,code.length-end)),code.slice(code.length-end))
+}
+function showChanges(label){
+  const panel=q('#changesBody'), dialog=q('#changesDialog')
+  panel.replaceChildren()
+  q('#changesTitle').textContent=latest.revision_responses?.length?'Revision review':
+    latest.compares_previous?'Changes since the previous version':'Changes since initial approval'
+  for(const row of latest.revision_responses||[]){
+    const decision={corrected:'Corrected',retained:'Retained',open:'Open'}[row.decision]
+    panel.append(text('section',text('h3',row.id+' · '+decision),prose(row.reason)))
+  }
+  if(latest.statements_unchanged)
+    panel.append(node('p','muted','The statements and source correspondence are unchanged.'))
+  for(const item of latest.changes?.declarations||[]){
+    const {name,kind,before,after}=item
+    const section=text('section',text('h3',kind+' · ',text('code',name)))
+    if(before || after) section.append(node('div','versions',
+      text('div',text('strong',baselineLabel),highlight(before,after)),
+      text('div',text('strong',label),highlight(after,before))))
+    if(before===after) section.append(text('p','The elaborated declaration changed even though its displayed text is identical or unavailable.'))
+    panel.append(section)
+  }
+  const links=latest.changes?.correspondence||[]
+  if(links.length){
+    const section=text('section',text('h3','Source correspondence'))
+    const labels={book:'source reference',lead:'introduction',clauses:'statement clauses',hypotheses:'assumptions',links:'phrase links'}
+    for(const row of links) section.append(text('div',targetLink(row.target,dialog),
+      node('span','muted',row.fields.map(k=>labels[k]||k).join(', '))))
+    panel.append(section)
+  }
+  if(!panel.childElementCount) panel.append(text('p','The review evidence changed. Compare the two versions in the reader.'))
+  dialog.showModal()
+  dialog.scrollTop=0
+}
+if(preview || latest.changes || latest.revision_responses?.length){
+  q('#revisions').hidden=false
+  q('#revisions').classList.toggle('pending',pending)
+  q('#phase').textContent=preview?report.status:''
+  if(pending){
+    if(report.notice) q('#record').append(text('p',report.notice))
+    for(const f of report.findings||[]){
+      const box=node('section','finding',text('h3',f.id || 'Finding'),prose(f.claim))
+      if(Array.isArray(f.targets)) for(const id of f.targets) box.append(targetLink(id,q('#auditDialog')))
+      if(typeof f.required_change==='string' && f.required_change) box.append(prose(f.required_change))
+      const evidence=node('details','reviewGroup',text('summary','Evidence'))
+      for(const [title,value] of [['Source',f.book_ref],['Lean',f.lean_ref],['Witness',f.witness]])
+        if(typeof value==='string' && value) evidence.append(text('h4',title),prose(value))
+      if(evidence.childElementCount>1) box.append(evidence)
+      q('#record').append(box)
+    }
+  }
+  const label=latest.terminal==='needs_review'?'Proposed':latest.terminal==='initial'||latest.compares_previous?'Revised':'Final'
+  if(latest.changes){
+    const select=q('#version')
+    select.hidden=false
+    select.add(new Option(baselineLabel,'initial'))
+    select.add(new Option(label,'latest'))
+    select.value=initialView?'initial':'latest'
+    select.onchange=()=>{
+      const url=new URL(location.href)
+      if(select.value==='initial') url.searchParams.set('view','initial')
+      else url.searchParams.delete('view')
+      url.hash=route('',[],targetIndex)
+      location.assign(url.href)
+    }
+  }
+  if(latest.changes || latest.revision_responses?.length){
+    q('#compare').hidden=false
+    if(!latest.changes) q('#compare').textContent='Revision review'
+    q('#compare').onclick=()=>showChanges(label)
+  }
+}
+if(report.notice && !pending){
   q('#notice').textContent=report.notice
   q('#notice').hidden=false
 }
-q('#verdict').textContent=partial?'Partial':report.terminal==='delivered'?'Verified':'Audit · '+report.verdict
-q('#review').classList.toggle('partial',partial)
+q('#verdict').textContent=pending && report.findings?.length?'Findings ('+report.findings.length+')':
+  preview?'Details':partial?'Partial':report.terminal==='delivered'?'Verified':'Audit · '+report.verdict
+q('#review').classList.toggle('partial',partial || pending)
 q('#review').title='Review details'
 for(const [i,t] of targets.entries()){
   if(!t.status) continue
@@ -1815,6 +2024,31 @@ document.addEventListener('keydown', e => {
   if (!q('#settings').hidden) toggleSettings(false,true)
   else if (!q('aside').hidden) closePanel()
 })
+// Preview the opposite side without changing the selected explanation or browser history.
+document.addEventListener('pointerover', e=>{
+  if(e.pointerType!=='mouse') return
+  const item=e.target.closest('#passage .lead,#passage .clauseLink.precise,.leanClause,#listing .def')
+  if(!item || item.contains(e.relatedTarget)) return
+  const paired=[]
+  function highlight(el){ el.classList.add('paired'); paired.push(el) }
+  if(item.closest('#passage')){
+    const [row,key]=item.hash.split('/').slice(1)
+    for(const v of shared.get(key) || [{i:row,key}]){
+      const links=linkedExcerpts(v.i,[v.key])
+      for(const el of statements[v.i].querySelectorAll('a,.leanClause')){
+        if(el.dataset.clause===v.key || el.dataset.binder===v.key || matchesExcerpt(el,links)) highlight(el)
+      }
+    }
+  }else{
+    const i=Number(item.closest('.signature')?.dataset.index ?? current)
+    const key=item.closest('.leanClause')?.dataset.clause || item.dataset.definition
+    const links=linkedExcerpts(i,[key])
+    for(const a of q('#passage').querySelectorAll('.lead,.clauseLink.precise')){
+      if(a.hash===route(i,[key]) || a.bindings?.some(v=>v.i===i && links.some(l=>l.key===v.key))) highlight(a)
+    }
+  }
+  item.addEventListener('pointerleave',()=>paired.forEach(el=>el.classList.remove('paired')),{once:true})
+})
 document.addEventListener('click', e => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button!==0) return
   let a=e.target.closest('a')
@@ -1822,10 +2056,10 @@ document.addEventListener('click', e => {
   const row=e.target.closest('.part')
   if (!a && !window.getSelection().toString()) {
     if (row) a=row.querySelector('a.inspect')
-    else if (statement) {
+    else if (statement || e.target.closest('#defpanel .leanClause')) {
       e.preventDefault()
       const clause=e.target.closest('.leanClause')
-      go(route(statement.dataset.index,clause?[clause.dataset.clause]:[]),'lean')
+      go(route(statement?.dataset.index ?? current,clause?[clause.dataset.clause]:[]),'lean')
       return
     }
   }

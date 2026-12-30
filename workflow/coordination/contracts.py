@@ -8,6 +8,7 @@ from ..review.fidelity import CLASSES
 from ..workspace.history import source_path
 
 TASK_ID = re.compile(r'[A-Za-z][A-Za-z0-9_]{0,39}')
+MODULE_FILE = re.compile(r"Formal/(?:[^\W\d][\w']*/)*[^\W\d][\w']*\.lean")
 STAGES = ('statements', 'final')
 WORKER_STATUS = ('done', 'blocked')
 MAX_TEXT = 256 * 1024
@@ -68,7 +69,7 @@ def validate_outgoing(msg: dict, allowed_kinds) -> dict:
     if kind == 'submit':
         _only(msg, ('kind', 'file', 'decls', 'note'))
         file = _text(msg, 'file', required=True)
-        _require(len(file) <= 240 and re.fullmatch(r"Formal/(?:[^\W\d][\w']*/)*[^\W\d][\w']*\.lean", file),
+        _require(len(file) <= 240 and MODULE_FILE.fullmatch(file),
                  'expected a module path such as Formal/Bounds.lean')
         decls = msg.get('decls')
         _require(isinstance(decls, list) and decls and all(
@@ -117,7 +118,7 @@ def validate_audit_report(r, *, binders=None) -> dict:
         scope = _text(item, 'task_scope')
         if 'task_binders' in item:
             indices = item['task_binders']
-            _require(scope.strip(), 'task_binders requires task_scope')
+            _require(indices == [] or scope.strip(), 'nonempty task_binders requires task_scope')
             _require(isinstance(indices, list) and all(type(i) is int and i > 0 for i in indices)
                      and len(set(indices)) == len(indices), 'task_binders must list distinct positive binder numbers')
             if binders is not None:
@@ -151,7 +152,25 @@ def _missing_hypotheses(report: dict, expected: dict) -> list:
     return [f'{name} #{index}' for name, index in sorted(expected.keys() - seen)]
 
 
-def assess_audit(report: dict, targets: list, names: list, *, hypotheses=None) -> dict:
+def _revision_gaps(report, expected):
+    """A decision can keep the previous reading if the Auditor explains the source evidence."""
+    rows = report.get('revision_responses', [])
+    _require(isinstance(rows, list), 'revision_responses must be a list')
+    seen, resolved = set(), set()
+    for row in rows:
+        _require(isinstance(row, dict), 'invalid revision response')
+        key = _text(row, 'id', required=True)
+        _require(key in expected and key not in seen, f'unknown or duplicate revision response {key}')
+        seen.add(key)
+        _text(row, 'reason', required=True)
+        decision = row.get('decision')
+        _require(decision in ('corrected', 'retained', 'open'), f'invalid decision for {key}')
+        if decision != 'open':
+            resolved.add(key)
+    return [key for key in expected if key not in resolved]
+
+
+def assess_audit(report: dict, targets: list, names: list, *, hypotheses=None, revisions=()) -> dict:
     """Resolve contradictions and omissions. Only a complete, consistent PASS can authorize a freeze."""
     items = report['items']
     got = {i['name'] for i in items}
@@ -166,16 +185,35 @@ def assess_audit(report: dict, targets: list, names: list, *, hypotheses=None) -
     definite = any(f['class'] == 'delivery' or (f['class'] == 'semantic' and (f.get('witness') or '').strip())
                    for f in findings)
     missing_hypotheses = []
+    gaps = _revision_gaps(report, revisions)
     if drift or definite:
         verdict = 'FAIL'
-    elif missing or unreviewed or unresolved or findings or report['verdict'] != 'PASS':
+    elif missing or unreviewed or unresolved or gaps or findings or report['verdict'] != 'PASS':
         verdict = 'INCOMPLETE'
     else:
         missing_hypotheses = _missing_hypotheses(report, hypotheses or {})
         verdict = 'INCOMPLETE' if missing_hypotheses else 'PASS'
     return {**report, 'verdict': verdict, 'reported_verdict': report['verdict'], 'valid': True,
-            'missing_hypotheses': missing_hypotheses,
+            'missing_hypotheses': missing_hypotheses, 'unresolved_revisions': gaps,
             'missing_items': missing, 'missing_targets': unreviewed, 'drift': drift, 'open_items': unresolved}
+
+
+def narrowing_review(previous: dict, current: dict) -> bool:
+    """Reserve a correction for a strict reduction in disputed targets on a revised submission."""
+    def disputed(report):
+        if (report['stage'] != 'statements' or not report['valid'] or report['verdict'] != 'FAIL'
+                or report['missing_targets'] or report['missing_items'] or report['open_items']):
+            return set()
+        disputed_ids = set()
+        for finding in report['findings']:
+            ids = finding.get('targets')
+            if not isinstance(ids, list) or not ids or any(t not in report['reviewed_targets'] for t in ids):
+                return set()
+            disputed_ids.update(ids)
+        return disputed_ids
+
+    return (previous['fingerprint'] != current['fingerprint']
+            and set() < disputed(current) < disputed(previous))
 
 
 def audit_scope(check: dict, *, flagged=None) -> tuple[list, list]:
@@ -206,6 +244,6 @@ def check_coverage(check, review, *, alarm=False):
     targets, names = audit_scope(check, flagged=decisions if alarm else None)
     if alarm:
         _require(targets, 'an alarm review must cover affected targets')
-    assessed = assess_audit(review, targets, names, hypotheses=decisions)
+    assessed = assess_audit(review, targets, names, hypotheses=decisions, revisions=review.get('revision_ids', ()))
     _require(assessed['verdict'] == 'PASS', 'Approval does not cover all targets and declarations.')
     return {key for key, decision in decisions.items() if decision == 'retain'}

@@ -21,8 +21,8 @@
 With the skill, describe limits in your request. Workers are extra coding
 sessions that can prove parts of a result in parallel.
 
-> Use StatFormalizer to formalize Theorem 3.2 in paper.pdf. Limit proof work to
-> two hours and use at most two Workers.
+> Use StatFormalizer to formalize Theorem 3.2 in paper.pdf. Set a two-hour
+> limit for the run and use at most two Workers.
 
 For the same limits in a terminal, run this command from the
 **StatFormalizer folder**. Replace `/path/to/paper.pdf` with your file path.
@@ -65,7 +65,7 @@ Claude Code, pass `--backend claude` or set `"backend": "claude"` in your
 | Model | `gpt-6.3-astra` for Codex | `--model MODEL` |
 | Formalizer and Worker reasoning effort | `medium` for Codex | `--effort LEVEL` |
 | Auditor reasoning effort | `high` for Codex | `--auditor-effort LEVEL` |
-| Time for proof work | Unlimited | `--wall-s 7200` for two hours |
+| Run time | Unlimited | `--wall-s 7200` for two hours |
 
 Claude Code uses its own model and effort defaults. To set a different effort
 for Workers alone, set `worker_effort` in the JSON file.
@@ -75,7 +75,7 @@ for Workers alone, set `worker_effort` in the JSON file.
 
 | JSON setting | Applies to |
 | --- | --- |
-| `limits.wall_s` | Proof work across the whole run |
+| `limits.wall_s` | All sessions in the run, sharing one deadline |
 | `limits.worker_timeout_s` | Each Worker session |
 | `limits.auditor_timeout_s` | Each Auditor session |
 
@@ -84,8 +84,14 @@ applicable deadline takes effect.
 
 </details>
 
-Cleanup and the final Lean recheck can continue after proof work ends.
+The run timer starts after dependency setup and covers statement preparation,
+audits and proofs. Cleanup and the final Lean recheck can continue past the deadline.
 When you [resume a run](cli.md#resume-a-run), set a new limit if you want one.
+
+The default review budget allows six Auditor sessions in total
+(`limits.max_audits`) and up to four statement rounds
+(`limits.statement_audits`). For a statement limit of three or more, the
+last round is reserved for [a revision that narrows the outstanding findings](workflow.md#independent-audit).
 
 ## Worker scheduling
 
@@ -106,18 +112,17 @@ The Auditor still reviews the statement with `--workers 0`. CPU and memory
 budgets guide new launches. Running processes can exceed these estimates.
 
 <details>
-<summary>Resource units, scheduling estimates and logs</summary>
+<summary>Resource units and scheduling estimates</summary>
 
 StatFormalizer accounts for container and Slurm limits and caps fixed budgets
 at the detected allocation. Use whole percentages from 1% to 100%.
 `32G` and `32GiB` both mean 32 gibibytes. `32GB` means 32 decimal gigabytes.
 Use `auto` for `memory` or `cpu` to restore the default.
 
-The [scheduler](../configs/scheduling.json) budgets for proof sessions, library
-loading, verification and the operating system.
-
-Check `resources` in `result.json` for peak concurrency and `worker_capacity` in
-`events.jsonl` for individual launch decisions.
+The [scheduler](../workflow/sessions/admission.py) uses [resource estimates](../configs/scheduling.json)
+for proof sessions, library loading, verification and the operating system.
+After a run, `resources.peak_workers` in `result.json` shows the maximum
+number of Workers that ran simultaneously.
 
 </details>
 
@@ -162,13 +167,14 @@ Run `doctor` to see which launcher is available. StatFormalizer looks for
 on first use. Set `LEAN_LSP_MCP_BIN` to choose an executable or pass
 `--no-lean-lsp` to disable the server.
 
-<a id="mathlib-search"></a>
-
 ## Library search
 
-By default, proof sessions can query two online Mathlib services and a local
-StatLean index. The following settings belong under `search` in your
-[configuration file](#save-settings-for-repeated-runs).
+Loogle and LeanExplore are enabled by default. Queries run inside proof
+sessions and need network access there. If the session is offline or a
+service is unavailable, agents can still search installed sources and
+any local Stoogle index.
+
+Set these options under `search` in your [configuration file](#save-settings-for-repeated-runs).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -178,8 +184,7 @@ StatLean index. The following settings belong under `search` in your
 | `leanexplore` | `true` | Search [LeanExplore](https://www.leanexplore.com/) online by mathematical concept. |
 
 To keep library searches local, pass `--no-loogle --no-leanexplore` to `run`
-or save the following settings and use `--config local.json`. Agents can
-still search installed source files with `rg`.
+or save the following settings and use `--config local.json`.
 
 ```json
 { "search": { "loogle": false, "leanexplore": false } }
@@ -195,12 +200,20 @@ Keyword search uses the CPU. Hybrid search also matches by meaning and can
 rerank results on a CUDA GPU. Queries run offline, so cache the embedding
 model and any reranker in advance.
 
+The Formalizer and Workers share a local Stoogle server when available.
+StatFormalizer manages it automatically and can fall back to the Stoogle CLI.
+
 <details>
 <summary>Which StatLean version does Stoogle search?</summary>
 
-StatFormalizer prefers your project’s version and tries hybrid search first.
-If no index works, it tries `stoogle_fallback` unless you set this top-level
-option to `null`. Lean always checks proofs with your project’s libraries.
+StatFormalizer prefers an index for your StatLean revision and tries hybrid
+search first. The [default StatLean revision](../configs/default.json)
+allows a fallback index. If you choose another revision or `latest`, set
+`stoogle_fallback` to a full StatLean commit hash to allow a fallback.
+Set it to `null` to disable fallback.
+
+Every index must match your Lean and Mathlib versions. Lean always checks
+proofs with your project’s libraries.
 
 </details>
 
@@ -212,7 +225,5 @@ option to `null`. Lean always checks proofs with your project’s libraries.
 | `true` | `--stoogle auto` |
 | `false` | `--no-stoogle` or `--stoogle off` |
 | `"required"` | `--stoogle required` |
-
-Older configuration files can still use `"auto"` for `true` and `"off"` for `false`.
 
 </details>

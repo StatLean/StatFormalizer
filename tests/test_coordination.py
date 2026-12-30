@@ -4,6 +4,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -421,6 +422,47 @@ class Coordination(Base):
             decls += [{'name': f'Formal.{m}.x{i}', 'module': f'Formal.{m}', 'kind': 'theorem', 'sorry': True}
                       for i in range(n)]
         return decls
+
+    def test_refill_one_slot_before_the_previous_proof_is_integrated(self):
+        started_b = threading.Event()
+        builds, overlap, seeds = [], [], []
+
+        class Checks(SurfaceVerifier):
+            def build_tree(self, live, overlay=None, *, roots=(), files_decls=None):
+                builds.append(tuple(Path(live, f'Formal/{m}.lean').read_text() for m in 'AB'))
+                if len(builds) == 1:
+                    overlap.append(started_b.wait(5))
+                return super().build_tree(live, overlay, roots=roots, files_decls=files_decls)
+
+        def formalizer(s):
+            for m in ('Main', 'Big', 'A', 'B'):
+                s.write(f'Formal/{m}.lean', 'stub')
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            for _ in 'AB':
+                wait_for(s, ['task_update'])
+            s.wf('finish')
+            wait_for(s, ['finish_result'])
+
+        def worker(s):
+            task = s.name.split('-')[1]
+            if task == 'B':
+                seeds.append(Path(s.workspace, 'Formal/A.lean').read_text())
+                started_b.set()
+            s.write(f'Formal/{task}.lean', 'proved')
+            s.wf('report', '--status', 'done')
+
+        v = Checks(decls=self._three_modules())
+        ep, _ = self.episode(1, {'formalizer': formalizer, 'auditor': report, 'worker': worker},
+                             verifier=v, stub_verifier=v)
+        ep.admission = Mock(peak_workers=0)
+        ep.admission.decide.return_value = 'start'
+        ep.admission.summary.return_value = {}
+        self.assertEqual(ep.run()['terminal'], 'delivered')
+        self.assertEqual(ep.admission.peak_workers, 1)
+        self.assertEqual(overlap, [True])
+        self.assertEqual(seeds, ['stub'])
+        self.assertEqual(builds, [('proved', 'stub'), ('proved', 'proved')])
 
     def test_downstream_clash_keeps_both_workspaces_unchanged(self):
         """A helper lemma conflicts with a declaration downstream."""

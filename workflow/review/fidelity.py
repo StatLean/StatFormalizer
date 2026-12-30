@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import deque
 from pathlib import Path
 
 from ..common import read_json
@@ -54,7 +55,100 @@ def _text(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _problems(tid, entry, names, binders, facts, require_variables):
+_MATH = re.compile(r'\\\((.*?)\\\)|\\\[(.*?)\\\]|\$\$(.*?)\$\$|\$([^$\n]+)\$', re.S)
+
+
+def definition_path(surface, root, name):
+    """Use Lean's type and definition references. Never follow the proof of a theorem."""
+    graph = surface.get('dependencies', {})
+    todo, seen = deque([(root, [])]), {root}
+    while todo:
+        parent, path = todo.popleft()
+        for child in graph.get(parent, ()):
+            if child == name:
+                return path + [child]
+            if child not in seen:
+                seen.add(child)
+                todo.append((child, path + [child]))
+    return []
+
+
+def _excerpt(text, quote, spans, key):
+    flat = ' '.join((text or '').split())
+    excerpt = ' '.join(quote.split()) if _text(quote) else ''
+    start = flat.find(excerpt)
+    if not excerpt or start < 0 or start != flat.rfind(excerpt):
+        return False
+    spans.setdefault(key, []).append((start, start + len(excerpt)))
+    return True
+
+
+def _in_code(source, quote):
+    """Exclude matches in documentation and line comments, including nested block comments."""
+    depth, start = 0, 0
+    code = []
+    for token in re.finditer(r'/-|-/|--|".*?(?<!\\)"', source):
+        if token.start() < start:
+            continue
+        if not depth:
+            code.append(source[start:token.start()])
+        start = token.end()
+        if token[0] == '/-':
+            depth += 1
+        elif token[0] == '-/' and depth:
+            depth -= 1
+        elif token[0] == '--' and not depth:
+            start = source.find('\n', start)
+            if start < 0:
+                start = len(source)
+        elif not depth:
+            code.append(token[0])
+    if not depth:
+        code.append(source[start:])
+    return ' '.join(quote.split()) in ' '.join(''.join(code).split())
+
+
+def _links(tid, entry, names, lead, clauses, spans, facts, surface):
+    links = entry.get('links', [])
+    if not isinstance(links, list):
+        yield f'{tid}.links must be a list'
+        return
+    definitions = {x['name']: x for x in surface['items'] if x['role'] != 'main'}
+    for i, link in enumerate(links):
+        where = f'{tid}.links[{i}]'
+        if not isinstance(link, dict) or link.get('decl') not in names:
+            yield f'{where} needs a declaration mapped to {tid}'
+            continue
+        d, phrase = link['decl'], link.get('phrase')
+        passages = [('', lead)] + [(p, s) for decl, p, s in clauses if decl == d]
+        hits = [(p, s) for p, s in passages if _text(phrase) and phrase in s]
+        if len(hits) != 1 or hits[0][1].find(phrase) != hits[0][1].rfind(phrase):
+            yield f'{where}.phrase must occur exactly once in the lead or a clause for {d}'
+            continue
+        part, text = hits[0]
+        start = text.index(phrase)
+        end = start + len(phrase)
+        if any(m.start() < pos < m.end() for m in _MATH.finditer(text) for pos in (start, end)):
+            yield f'{where}.phrase must include the entire source formula and its delimiters'
+        spans.setdefault(('source', part, text), set()).add((start, end))
+        if 'evidence' in link and not _text(link['evidence']):
+            yield f'{where}.evidence must be a nonempty explanation'
+        if 'definition' in link:
+            name = link['definition']
+            if not _text(name) or name not in definitions or not definition_path(surface, d, name):
+                yield f'{where}.definition must name a local definition used by the statement of {d}'
+                continue
+            source = definitions[name].get('source') or ''
+            quote = link.get('lean')
+            if not _excerpt(source, quote, spans, ('definition', d, name)):
+                yield f'{where}.lean must occur once in the source of {name}'
+            elif not _in_code(source, quote):
+                yield f'{where}.lean must quote code in {name}, outside comments'
+        elif not _excerpt(facts[d].get('conclusion'), link.get('lean'), spans, ('lean', d)):
+            yield f'{where}.lean must occur once in the Lean conclusion for {d}'
+
+
+def _problems(tid, entry, names, binders, facts, require_variables, surface):
     if not isinstance(entry, dict) or not _text(entry.get('book')):
         yield f'{tid} needs a book reference'
         return
@@ -82,14 +176,8 @@ def _problems(tid, entry, names, binders, facts, require_variables):
             elif kind not in CLASSES or not _text(row.get('evidence')):
                 yield f'{where} needs a Source or Encoding classification and evidence'
             if key == 'clauses':
-                if 'lean' in row:
-                    excerpt = ' '.join(row['lean'].split()) if _text(row['lean']) else ''
-                    conclusion = ' '.join((facts[d].get('conclusion') or '').split())
-                    start = conclusion.find(excerpt)
-                    if not excerpt or start < 0 or start != conclusion.rfind(excerpt):
-                        yield f'{where}.lean must occur once in the Lean conclusion for {d}'
-                    else:
-                        spans.setdefault(('lean', d), []).append((start, start + len(excerpt)))
+                if 'lean' in row and not _excerpt(facts[d].get('conclusion'), row['lean'], spans, ('lean', d)):
+                    yield f'{where}.lean must occur once in the Lean conclusion for {d}'
                 if not _text(row.get('clause')):
                     yield f'{where} needs a source clause'
                 part = row.get('part', '')
@@ -124,6 +212,8 @@ def _problems(tid, entry, names, binders, facts, require_variables):
                     yield f'{where} repeats binder {n} of {d}'
                 else:
                     seen.add((d, n))
+    if 'links' in entry:
+        yield from _links(tid, entry, names, lead, clauses, spans, facts, surface)
     if require_variables and 'variables' not in entry and any(facts[d].get('variables') for d in names):
         yield f'{tid}.variables must cover the quantified variables listed by the statement check'
     if 'variables' in entry:
@@ -132,9 +222,8 @@ def _problems(tid, entry, names, binders, facts, require_variables):
         if not isinstance(rows, list):
             yield f'{tid}.variables must be a list'
             return
-        math = re.compile(r'\\\((.*?)\\\)|\\\[(.*?)\\\]|\$\$(.*?)\$\$|\$([^$\n]+)\$', re.S)
         symbols = {d: [m[m.lastindex] for s in [lead] + [t for name, _, t in clauses if name == d]
-                       for m in math.finditer(s)] for d in names}
+                       for m in _MATH.finditer(s)] for d in names}
         for i, row in enumerate(rows):
             where = f'{tid}.variables[{i}]'
             if (not isinstance(row, dict) or not _text(row.get('decl')) or type(row.get('variable')) is not int
@@ -153,7 +242,7 @@ def _problems(tid, entry, names, binders, facts, require_variables):
         previous = 0
         for start, end in sorted(intervals):
             if start < previous:
-                what = 'Lean clauses' if key[0] == 'lean' else 'binder phrases'
+                what = 'source phrases' if key[0] == 'source' else 'Lean excerpts'
                 yield f'{tid} has overlapping {what}'
             previous = end
     for d in sorted(set(names) - covered):
@@ -187,7 +276,7 @@ def problems(check: dict, targets: list) -> list:
             errors.append(f'{tid} needs Lean inspection and binders for each public declaration')
         else:
             errors.extend(_problems(tid, entries[tid], names, binders, check['facts'],
-                                    check.get('stage') == 'statements'))
+                                    check.get('stage') == 'statements', surface))
     if not errors:
         for name in sorted(mains.difference(*mapping.values())):
             errors.append(f'{name} has no mapped target')

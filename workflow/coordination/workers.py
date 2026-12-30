@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import time
 
-from . import blueprint as bp, contracts, scheduler as sch
+from . import blueprint as bp, contracts, feedback, scheduler as sch
 from ..common import atomic_json, atomic_write, read_json, sha256_file, tree_manifest
 from ..lean.libraries import PINNED
 from ..lean.verify import closure_from_root, module_of, task_verdict
@@ -28,6 +28,7 @@ class WorkerPool:
         self.stubs = {}         # helper modules needed on resume
         self.stub_pending = set()
         self.integrations = []
+        self.refuted = set()
 
     def assign_modules(self, check: dict) -> list:
         ep = self.episode
@@ -39,13 +40,16 @@ class WorkerPool:
         known = {}
         for d in surf.get('decls', []):
             known.setdefault(bp.user_name(d['name']), d)
-        open_decls = sorted({bp.user_name(d['name']) for d in surf.get('decls', []) if d.get('sorry')})
+        # A Worker must close the whole module. Leave mixed modules to the Formalizer.
+        held = {d['module'] for d in known.values() if d['name'] in self.refuted}
+        open_decls = sorted({bp.user_name(d['name']) for d in surf.get('decls', [])
+                             if d.get('sorry') and d['module'] not in held})
         br = bp.branches(known, open_decls, ep.limits.branch_min)
         ep.mode = bp.decide_mode(br)
         ep.log.emit('mode', mode=ep.mode, branches=[[b['module'], len(b['decls'])] for b in br],
                       open_total=len(open_decls))
         if ep.mode == 'S':
-            return ['No initial Worker assignments. You can submit independent helper modules as needed.']
+            return ['No initial Worker assignments. You can submit independent modules as needed.']
         blue = bp.parse(ep.live)
         texts = check.get('texts') or {}
         candidates = bp.branches(known, open_decls, ep.limits.queue_min) if ep.limits.queue_min else br
@@ -64,7 +68,7 @@ class WorkerPool:
         self._stub_batch(batch)
         if not out:
             ep.mode = 'S'
-            return ['No initial Worker assignments. You can submit independent helper modules as needed.']
+            return ['No initial Worker assignments. You can submit independent modules as needed.']
         keep = br[0]['module'].replace('.', '/') + '.lean'
         return ([f'These modules go to workers, up to {ep.worker_slots} at a time. Others wait in a queue.'] + out +
                 ['Leave each assigned module and its subdirectory untouched until integration or return.',
@@ -84,17 +88,18 @@ class WorkerPool:
             tid, file, decls = prior.id, prior.file, prior.decls
         else:
             file, decls = msg['file'], msg['decls']
-            frozen = ep.frozen['surface'].get('decls', [])
-            if any(d.get('module') == module_of(file) or d['name'] in decls for d in frozen):
-                ep.deliver('task_update', 'Request rejected. Submit a new helper module with fresh names.')
-                return
+            module = module_of(file)
+            for d in ep.frozen['surface']['decls']:
+                if d['name'] in decls and d['module'] != module:
+                    ep.deliver('task_update', f"Request rejected. {d['name']} belongs to {d['module']}.")
+                    return
             for other in self.scheduler.tasks.values():
                 if other.file == file or set(decls).intersection(other.decls):
                     if not other.attempts and other.state in (sch.BLOCKED, sch.CANCELLED):
                         continue
                     ep.deliver('task_update', f'Already assigned to task {other.id}. Retry a failed task by ID.')
                     return
-            tid = sch.task_id(module_of(file), set(self.scheduler.tasks))
+            tid = sch.task_id(module, set(self.scheduler.tasks))
         for other in self.scheduler.tasks.values():
             if other.state in sch.ACTIVE and (file.startswith(other.file[:-5] + '/') or
                                                other.file.startswith(file[:-5] + '/')):
@@ -109,6 +114,9 @@ class WorkerPool:
                     fallback: str = None, batch: dict = None) -> bool:
         """Queue a proof task. At freeze, collect stub checks into one batch."""
         ep = self.episode
+        if denied := self.refuted.intersection(decls):
+            ep.deliver('task_update', f'Task {tid} rejected. Verified counterexamples: {sorted(denied)}.')
+            return False
         path = os.path.join(ep.live, file)
         if not os.path.isfile(path) or os.path.realpath(path) != os.path.join(os.path.realpath(ep.live), file):
             ep.deliver('task_update', f'Task {tid} rejected: write the stub file {file} first.')
@@ -120,7 +128,7 @@ class WorkerPool:
             return False
         t.base_sha = sha256_file(path)
         live, file, decls, tid = ep.live, t.file, t.decls, t.id
-        if quiet and ep.stable is not None and file in ep.stable:
+        if batch is not None and ep.stable is not None and file in ep.stable:
             fallback = ep.stable[file]
 
         def check():
@@ -152,67 +160,111 @@ class WorkerPool:
                 ep.deliver('task_update', f'Task {tid} rejected: declarations not found in the stub: {missing}')
                 ep.deliver('task_update', self._return_note(tid))
                 return
-            if not quiet:
-                error = ''
-                if not history.unchanged(ep.live, file, t.base_sha):
-                    error = 'module changed during the check'
-                elif t.signature and any(t.signature[d]['type_hash'] != sig['facts'][d]['type_hash'] for d in decls):
-                    error = 'retry changed an assigned statement'
-                elif not t.attempts and set(sig.get('own_sorry') or []) != set(decls):
-                    error = 'list exactly the open declarations of this module'
-                elif sig.get('own_sorry') is None or set(sig['own_sorry']) - set(decls):
-                    error = 'unexpected open declarations in this module'
-                if error:
-                    self.scheduler.mark_blocked(tid, error)
-                    ep.deliver('task_update', f'Task {tid} rejected: {error}. {file} is yours again.')
-                    return
+            # Only the initial audit batch and retries may include proofs already completed.
+            error = ''
+            own = sig.get('own_sorry')
+            if not history.unchanged(ep.live, file, t.base_sha):
+                error = 'module changed after dispatch was requested'
+            elif t.signature and any(t.signature[d]['type_hash'] != sig['facts'][d]['type_hash'] for d in decls):
+                error = 'retry changed an assigned statement'
+            elif batch is None and not t.attempts and set(own or []) != set(decls):
+                error = 'list exactly the open declarations of this module'
+            elif own is None or set(own) - set(decls):
+                error = 'unexpected open declarations in this module'
+            elif not own and sig.get('refuted_paths'):
+                error = 'Proof uses a refuted claim: ' + ' → '.join(sig['refuted_paths'][0])
+            if error:
+                self.scheduler.mark_blocked(tid, error)
+                ep.deliver('task_update', f'Task {tid} rejected: {error}. {file} is yours again.')
+                return
             task.signature = sig['facts']
-            if file not in (ep.stable or {}) and history.unchanged(ep.live, file, t.base_sha):
+            if file not in (ep.stable or {}):
                 self.stubs[tid] = Path(ep.live, file).read_text(encoding='utf-8')
-            if sig.get('own_sorry') == [] and task.state == sch.READY:
+            if own == [] and task.state == sch.READY:
                 # The Formalizer may have finished this module during the audit.
                 released = self.scheduler.mark_verified(tid)
                 ep.log.emit('task_verified', task=tid, files=[], released=released, note='no sorry at dispatch')
                 ep.deliver('task_update', f'Task {tid}: {file} has no sorry left, so no worker was needed; it counts '
                              f'as done.')
-            elif not quiet:
+            else:
                 ep.mode = 'L'
-                ep.deliver('task_update', f'Task {tid} queued for {file}. Leave the module to the Worker.')
+                ep.log.emit('task_checked', task=tid)
+                if not quiet:
+                    ep.deliver('task_update', f'Task {tid} queued for {file}. Leave the module to the Worker.')
 
-        def refresh(result, _err):
+        def preflight():
+            if not self._needs_checkpoint(file):
+                check()
+                return
+            head, base = ep.history.head, ep.stable
+            self.stub_pending.add(tid)
+            ep.submit_job(lambda: self._check_module(live, file, base), lambda result, _: refresh(head, result))
+
+        def refresh(head, result):
             if t.state != sch.READY:
                 self.stub_pending.discard(tid)
                 return
-            if head == ep.history.head:
-                ep.stable_from_check(result)
-            if self._changed_imports(file):
-                self.stub_pending.discard(tid)
-                self.scheduler.mark_blocked(tid, 'unverified imports')
-                ep.deliver('task_update', f'Task {tid} rejected: check the new dependencies with '
-                             './wf check --stage statements before resubmitting.\n' + '\n'.join(result['problems']))
+            if head != ep.history.head:
+                # Another submission or integration advanced the checked project.
+                preflight()
                 return
+            ep.stable_from_check(result, 'Check ' + module_of(file) + ' and its imports')
+            if self._needs_checkpoint(file):
+                self.stub_pending.discard(tid)
+                self.scheduler.mark_blocked(tid, 'unverified module or imports')
+                ep.record_check(dict(passed=False, problems=result['problems'] or
+                                     [f'{file} or its imports differ from the approved project.']), 'dispatch')
+                ep.deliver('task_update', f'Task {tid} rejected: could not verify {file} and its imports against '
+                             'the approved project. Check your edits with ./wf check --stage statements. '
+                             'Revised statements need a change audit.\n' + '\n'.join(result['problems']))
+                return
+            ep.record_check(result, 'dispatch')
             check()
 
-        if not quiet and self._changed_imports(file):
-            head = ep.history.head
-            self.stub_pending.add(tid)
-            ep.submit_job(lambda: ep.check_candidate(live, 'statements'), refresh)
-        elif batch is not None:
+        if batch is not None:
             self.stub_pending.add(tid)
             batch[tid] = (t, done, check)
         else:
-            check()
+            preflight()
         ep.log.emit('task_submitted', task=t.id, state=t.state, by='host' if quiet else 'formalizer')
         return True
 
-    def _changed_imports(self, file):
+    def _needs_checkpoint(self, file):
+        """Recheck edits to an existing module and its imports against the approval before dispatch."""
         ep = self.episode
-        for name in closure_from_root(ep.live, module_of(file)) - {module_of(file)}:
+        for name in closure_from_root(ep.live, module_of(file)):
             rel = name.replace('.', '/') + '.lean'
             text = (ep.stable or {}).get(rel)
+            if rel == file and text is None:
+                continue  # A new helper gets its first signature check on submission.
             if text is None or not history.unchanged(ep.live, rel, history.digest(text.encode())):
                 return True
         return False
+
+    def _check_module(self, live, file, base):
+        """Check the submitted module and its imports without pulling in unrelated Lean drafts."""
+        ep = self.episode
+        with tempfile.TemporaryDirectory(dir=ep.root) as tmp:
+            snapshot.rsync(live, tmp, '/.lake', '/.git', '/.wf', '/.wf-out', '/Formal', '/Formal.lean')
+            sources = dict(base)
+            for name in closure_from_root(live, module_of(file)):
+                rel = name.replace('.', '/') + '.lean'
+                try:
+                    data = history.read_current(live, rel)
+                    if data is None:
+                        return dict(passed=False, problems=[f'Missing module: {rel}'])
+                    sources[rel] = data.decode()
+                except (OSError, ValueError) as exc:
+                    return dict(passed=False, problems=[f'Could not read {rel}: {exc}'])
+            self._write_modules(tmp, sources)
+            return ep.check_candidate(tmp, 'dispatch')
+
+    @staticmethod
+    def _write_modules(root, sources):
+        for rel, text in sources.items():
+            path = Path(root, rel)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode())
 
     def _stable_overlay(self, task: sch.Task) -> dict:
         """Overlay for a build of this task's module: every other file of the project as it last compiled."""
@@ -290,7 +342,7 @@ class WorkerPool:
                      f'{keep}. Do not edit {task.file} until the inbox says task {task.id} is done or returned.')
         return True
 
-    def _seed(self, task: sch.Task, name: str) -> str:
+    def _seed(self, task: sch.Task, name: str, card: str) -> str:
         ep = self.episode
         seed = os.path.join(ep.root, 'seeds', name)
         # Use the captured paper even if the Formalizer edited its private copy.
@@ -305,7 +357,7 @@ class WorkerPool:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(src, dst)
         ep.write_wf(seed, ['status', 'report', 'lean', 'build'], 'worker')
-        atomic_write(os.path.join(seed, '.wf', 'task.md'), task.card.encode('utf-8'))
+        atomic_write(os.path.join(seed, '.wf', 'task.md'), card.encode('utf-8'))
         draft = Path(ep.root, 'seeds/formalizer-1/.wf/inbox/files/recovery', 'worker-' + task.id)
         if ep.resume_from and draft.is_dir():
             shutil.copytree(draft, Path(seed, '.wf/recovery'))
@@ -319,19 +371,26 @@ class WorkerPool:
 
     def _start(self, task: sch.Task) -> None:
         ep = self.episode
+        if denied := self.refuted.intersection(task.decls):
+            self.scheduler.mark_blocked(task.id, 'verified counterexample')
+            ep.deliver('task_update', f'Task {task.id} returned. Verified counterexamples: {sorted(denied)}.')
+            return
         if not history.unchanged(ep.live, task.file, task.base_sha):
             self.scheduler.mark_blocked(task.id, 'module changed while queued')
             ep.deliver('task_update', f'Task {task.id} stopped. {task.file} changed after dispatch was requested and is yours again.')
             return
         name = f'worker-{task.id}-{task.attempts + 1}'
-        seed = self._seed(task, name)
+        card = task.card
+        if self.refuted:
+            card += '\n\nLean verified counterexamples. Do not use these claims: ' + ', '.join(sorted(self.refuted))
+        seed = self._seed(task, name, card)
         self.bases[task.id] = tree_manifest(seed)
         spec = SessionSpec(name=name, role='worker', seed_dir=seed, move_source=True,
                            model=ep.model, effort=ep.worker_effort,
                            stoogle_dir=ep.stoogle_dir, lean_lsp=ep.lean_lsp,
                            timeout_s=ep.seconds_left(ep.limits.worker_timeout_s),
                            prompt=ep.proof_prompt(ep.prompt('worker.md', TASK_ID=task.id, FILE=task.file,
-                                                          DECLS=', '.join(task.decls), CARD=task.card)))
+                                                          DECLS=', '.join(task.decls), CARD=card)))
         atomic_json(Path(seed, '.wf/state.json'), {'seconds_left': spec.timeout_s})
         s = ep.backend.start(spec)
         ep.sessions.append(s)
@@ -339,6 +398,7 @@ class WorkerPool:
         if ep.admission:
             ep.admission.peak_workers = max(ep.admission.peak_workers, len(self.running))
         self.scheduler.mark_running(task.id, name)
+        ep.write_progress()
         ep.log.emit('session_start', name=name, role='worker', task=task.id)
 
     def cancel(self, msg: dict) -> None:
@@ -381,7 +441,10 @@ class WorkerPool:
         if ep.finish in ('checking', 'auditing', 'accepted'):
             return
         ready = self.scheduler.next_to_start(exclude=self.stub_pending)
-        if not ready or len(self.running) >= ep.worker_slots:
+        # Verification can overlap a launch from the last stable snapshot.
+        # Pause for changes to the approval or a check of the live fallback.
+        if (not ready or len(self.running) >= ep.worker_slots or ep.audit_kind
+                or (ep.stable_suspect and ep.jobs)):
             if ep.admission:
                 ep.admission.waiting_since = None
             return
@@ -392,11 +455,9 @@ class WorkerPool:
             for task in ready:
                 self._start(task)
             return
-        if ep.jobs:
-            ep.admission.waiting_since = None
-            return
         live = [s for s in ep.sessions if s.ended_at is None]
-        decision = ep.admission.decide(live, len(self.running), time.monotonic(), ep.log)
+        decision = ep.admission.decide(live, len(self.running), time.monotonic(), ep.log,
+                                       checking=bool(ep.jobs))
         if decision == 'start':
             self._start(ready[0])
         elif decision == 'return':
@@ -462,16 +523,17 @@ class WorkerPool:
         if report['status'] != 'done':
             self.scheduler.mark_blocked(task.id, report['notes'][:2000])
             note = self._return_note(task.id)
-            ep.deliver('task_update', f'Task {task.id} {report["status"]} (attempt {task.attempts}). Partial work: {saved}\n'
-                         f'Worker notes:\n{report["notes"]}\n{note}')
+            headline = f'Task {task.id} {report["status"]} (attempt {task.attempts}). Partial work: {saved}'
+            ep.deliver('task_update', feedback.worker_message(entry, headline, action=note))
             return
         if outside:
             self.scheduler.mark_blocked(task.id, f'edited outside its files: {outside}')
             note = self._return_note(task.id)
-            ep.deliver('task_update', f'Task {task.id} rejected: the worker edited files it does not own: {outside}. '
-                         f'Saved: {saved}\nWorker notes:\n{report["notes"]}\n{note}')
+            headline = f'Task {task.id} rejected: the worker edited files it does not own: {outside}. Saved: {saved}'
+            ep.deliver('task_update', feedback.worker_message(entry, headline, action=note))
             return
         self.scheduler.mark_verifying(task.id)
+        ep.write_progress()
         self.integrations.append((task, s, allowed, entry))
         if len(self.integrations) == 1:
             self._integrate_next()
@@ -507,8 +569,8 @@ class WorkerPool:
             note = self._return_note(tid)
             ep.log.emit('task_conflict' if conflict else 'task_rejected', task=tid, problems=problems)
             reason = 'merge conflict' if conflict else 'verification failed'
-            ep.deliver('task_update', f'Task {tid}: {reason}. Worker files: {saved}\n'
-                         + '\n'.join(f'- {p}' for p in problems) + f'\nWorker notes:\n{entry["notes"]}\n{note}')
+            headline = f'Task {tid}: {reason}. Worker files: {saved}'
+            ep.deliver('task_update', feedback.worker_message(entry, headline, problems=problems, action=note))
             advance()
 
         try:
@@ -531,36 +593,28 @@ class WorkerPool:
             with tempfile.TemporaryDirectory(dir=ep.root) as tmp:
                 for name in PINNED:
                     shutil.copy2(Path(ep.env_src, name), tmp)
-                for rel, text in candidate.items():
-                    path = Path(tmp, rel)
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(text.encode())
-                sv = self.verifier
-                if len(owned) > 1:
-                    batch = sv.signatures_many(tmp, {f: task.decls if f == task.file else [] for f in owned})
-                    if not batch['ok']:
-                        return [batch['reason'], *batch['build']['first_errors'][:10]]
-                    for rel in owned:
-                        if rel != task.file and batch['per'][rel].get('own_sorry') != []:
-                            return [f'{rel}: cannot confirm the assigned submodule is free of sorry']
-                    sig = batch['per'][task.file]
-                else:
-                    sig = sv.signatures(tmp, task.file, task.decls)
-                if not sig['ok']:
-                    return [sig['reason'], *sig['build']['first_errors'][:10]]
-                problems = task_verdict(sig, task.signature, task.decls, foreign_sorry_ok=True)
-                if not problems:
-                    build = sv.build_tree(tmp, roots=frozen['roots'])
-                    if not build['ok']:
-                        return ['The project no longer builds or passes inspection with this module.',
-                                *build['build']['first_errors'][:10]]
-                    surface = build['surface']
-                    problems.extend(trusted.problems(surface, 'integration'))
-                    if surface['hash'] != frozen['hash']:
-                        problems.append(f'Worker changed approved declarations: {trusted.diff(frozen, surface)}')
-                return problems
+                self._write_modules(tmp, candidate)
+                assigned = {f: [] for f in owned}
+                assigned[task.file] = task.decls
+                build = self.verifier.build_tree(tmp, roots=frozen['roots'], files_decls=assigned)
+                if not build['ok']:
+                    return [build.get('reason', 'The project no longer builds or passes inspection with this module.'),
+                            *build['build']['first_errors'][:10]], set()
+                problems = []
+                for rel, names in assigned.items():
+                    problems.extend(task_verdict(build['per'][rel], task.signature, names, foreign_sorry_ok=True))
+                surface = build['surface']
+                problems.extend(trusted.problems(surface, 'integration'))
+                refuted = trusted.refuted_claims(surface)
+                lost = prior_refutations - refuted
+                if lost:
+                    problems.append(f'Worker removed verified counterexamples for {sorted(lost)}')
+                if surface['hash'] != frozen['hash']:
+                    problems.append(f'Worker changed approved declarations: {trusted.diff(frozen, surface)}')
+                return problems, refuted
 
-        def done(problems, _err):
+        def done(result, _err):
+            problems, refuted = result
             for rel, sha in expected.items():
                 if not history.unchanged(ep.live, rel, sha):
                     reject([f'{rel} changed during verification.'], conflict=True)
@@ -577,14 +631,18 @@ class WorkerPool:
             title = history.integration_title(module_of(task.file), task.attempts)
             ep.history.record(title, candidate, milestone=True)
             ep.stable = candidate
+            self.refuted = refuted
             released = self.scheduler.mark_verified(tid)
             ep.log.emit('task_verified', task=tid, files=sorted(changes), merged=merged, released=released)
-            ep.deliver('task_update', f'Task {tid} verified and integrated ({sorted(changes)}). Newly ready: {released}\n'
-                         f'Worker notes:\n{entry["notes"]}')
+            entry.update(integrated=sorted(changes), released=released)
+            atomic_json(Path(ep.live, saved, 'report.json'), entry)
+            headline = f'Task {tid} verified and integrated ({sorted(changes)}). Newly ready: {released}'
+            ep.deliver('task_update', feedback.worker_message(entry, headline))
             advance()
 
         candidate = {**ep.stable, **changes}
         owned = self.scheduler.task_files(task, candidate)
         head = ep.history.head
         frozen = ep.frozen['surface']
+        prior_refutations = self.refuted
         ep.submit_job(verify, done, stub_priority=0)

@@ -6,11 +6,12 @@ import os
 import re
 import shutil
 import subprocess
+from collections import defaultdict, deque
 from pathlib import Path
 
 from . import references
 from ..common import CLI_EXCLUDES, read_json, sha256_file
-from ..coordination import blueprint
+from ..coordination import blueprint, contracts
 from ..review import fidelity, trusted
 from .libraries import PINNED, check_packages
 from .sandbox import LocalLake
@@ -70,6 +71,28 @@ def summarize_build(log: str) -> dict:
     return {'errors': len(errors), 'first_errors': errors[:40], 'sorry_warnings': sorries}
 
 
+def _mark_refutations(decls):
+    """Keep one shortest chain to a checked negation. Discard the temporary proof graph."""
+    users = defaultdict(list)
+    by_name = {d['name']: d for d in decls}
+    pending = deque()
+    for d in decls:
+        for dep in d.pop('refs'):
+            users[dep].append(d['name'])
+        neg = d.pop('counterexample')
+        if neg and set(neg['axioms']) <= STANDARD_AXIOMS:
+            d['refuted_by'] = neg['name']
+            pending.append(d['name'])
+    while pending:
+        dep = pending.popleft()
+        for name in users[dep]:
+            d = by_name[name]
+            if 'refuted_by' in d or 'refuted_path' in d:
+                continue
+            d['refuted_path'] = [name, *by_name[dep].get('refuted_path', [dep])]
+            pending.append(name)
+
+
 class Verifier:
     """One per episode; call from one thread at a time (the episode's verify queue)."""
 
@@ -90,12 +113,17 @@ class Verifier:
             shutil.copy2(src, dst)
         return work
 
-    def _inspect(self, work: str, module, decls: list, *, library=False) -> dict:
+    def _inspect(self, work: str, module, decls: list, *, library=False, fact_decls=None) -> dict:
         """module: one module name, or a list of them (imported together)."""
         mods = [module] if isinstance(module, str) else list(module)
         os.makedirs(os.path.join(work, '.wf-out'), exist_ok=True)
         with open(os.path.join(work, '.wf-out', 'targets.txt'), 'w', encoding='utf-8') as f:
             f.write('\n'.join(decls) + '\n')
+        # Integration needs facts about the assignment, but the audit must keep its original roots.
+        facts_path = '.wf-out/targets.txt'
+        if fact_decls is not None:
+            facts_path = '.wf-out/fact-targets.txt'
+            Path(work, facts_path).write_text('\n'.join(fact_decls) + '\n', encoding='utf-8')
         # Import the project modules before the inspection code.
         tools = Path(self.sb.tools_dir)
         parts = [tools / 'WfCore.lean', tools / 'WfMain.lean', tools / 'WfSurface.lean']
@@ -111,6 +139,7 @@ class Verifier:
             output.unlink(missing_ok=True)
         rc, log = self.sb.run(work, script,
                               INSPECT_TIMEOUT, env={'WF_TARGETS': '.wf-out/targets.txt',
+                                                    'WF_FACT_TARGETS': facts_path,
                                                     'WF_OUT': '.wf-out/facts.jsonl',
                                                     'WF_SURFACE_OUT': '.wf-out/surface.json',
                                                     'WF_LIBRARY': '.wf-out/library.json',
@@ -126,6 +155,7 @@ class Verifier:
                             neg['source'] = trusted.declaration_source(work, neg)
                         facts[entry['name']] = entry
                 raw = read_json(surface_path, unique=True)
+                _mark_refutations(raw['decls'])
                 for entry in raw['entries']:
                     trusted.digest_entry(entry, surface=True)
                 if (set(raw['roots']) != set(decls) or not isinstance(raw['modules'], list)
@@ -199,7 +229,7 @@ class Verifier:
             imported = set(raw['modules'])
             orphan = [f for f in formal_files(work) if module_of(f) not in imported
                       and self.template.get(f) != sha256_file(os.path.join(work, f))]
-            if orphan and stage == 'resume':
+            if orphan and stage in ('resume', 'dispatch'):
                 # An integrated helper can precede the Formalizer's import of that helper.
                 rc, extra = self.sb.run(work, ['lake', 'build', *(module_of(f) for f in orphan)], BUILD_TIMEOUT)
                 if rc:
@@ -233,19 +263,36 @@ class Verifier:
             return {**batch, 'facts': {}}
         return batch['per'][file]
 
-    def build_tree(self, live: str, overlay: dict = None, *, roots=()) -> dict:
+    def build_tree(self, live: str, overlay: dict = None, *, roots=(), files_decls=None) -> dict:
         """Build the project with the overlay to catch conflicts in downstream modules."""
         work = self._copy(live, overlay)
-        rc, log = self.sb.run(work,
-                              ['lake', 'build'], BUILD_TIMEOUT)
+        # Counterexamples and new helpers can be separate from the assignment's imports.
+        # Inspect the entire integration candidate in one Lean environment.
+        modules = ['Formal']
+        if roots and files_decls:
+            for file in formal_files(work):
+                if file == 'Formal.lean':
+                    continue
+                if not contracts.MODULE_FILE.fullmatch(file):
+                    error = f'Invalid Lean module path: {file!r}'
+                    return {'ok': False, 'build': summarize_build('error: ' + error), 'log_tail': error}
+                modules.append(module_of(file))
+        rc, log = self.sb.run(work, ['lake', 'build', *modules] if len(modules) > 1 else ['lake', 'build'],
+                              BUILD_TIMEOUT)
         result = {'ok': rc == 0, 'build': summarize_build(log), 'log_tail': log[-3000:]}
-        if rc == 0 and roots:
-            insp = self._inspect(work, 'Formal', list(roots))
-            if insp['rc']:
-                result['ok'] = False
-                result['build']['first_errors'].append(insp['log_tail'])
-            else:
-                result['surface'] = trusted.summarize(insp['surface'], work)
+        if rc or not roots:
+            return result
+        names = sorted({d for ds in files_decls.values() for d in ds}) if files_decls else None
+        insp = self._inspect(work, modules, list(roots), fact_decls=names)
+        if insp['rc']:
+            result['ok'] = False
+            result['build']['first_errors'].append(insp['log_tail'])
+            return result
+        result['surface'] = trusted.summarize(insp['surface'], work)
+        if not files_decls:
+            return result
+
+        result['per'] = self._per_file(files_decls, insp, result['build'])
         return result
 
     def signatures_many(self, live: str, files_decls: dict, overlay: dict = None) -> dict:
@@ -261,16 +308,26 @@ class Verifier:
         insp = self._inspect(work, mods, decls)
         if insp['rc'] != 0:
             return {'ok': False, 'reason': 'inspection failed', 'build': b, 'log_tail': insp['log_tail'], 'per': {}}
+        return {'ok': True, 'reason': '', 'build': b, 'per': self._per_file(files_decls, insp, b)}
+
+    @staticmethod
+    def _per_file(files_decls, insp, build):
         per = {}
         for f, ds in files_decls.items():
             m = module_of(f)
             own = None
+            paths = []
             if insp.get('surface') is not None:
-                own = sorted({blueprint.user_name(d['name']) for d in insp['surface'].get('decls', [])
-                              if d.get('module') == m and d.get('sorry')})
-            per[f] = {'ok': True, 'reason': '', 'build': b, 'facts': {d: insp['facts'][d] for d in ds if d in insp['facts']},
-                      'log_tail': insp['log_tail'], 'own_sorry': own}
-        return {'ok': True, 'reason': '', 'build': b, 'per': per}
+                local = [d for d in insp['surface']['decls'] if d['module'] == m]
+                own = sorted({blueprint.user_name(d['name']) for d in local if d['sorry']})
+                paths = [d['refuted_path'] for d in local if d.get('refuted_path')]
+            facts = {}
+            for name in ds:
+                fact = insp['facts'].get(name, {})
+                facts[name] = fact if fact.get('module') == m else {'name': name, 'missing': True}
+            per[f] = {'ok': True, 'reason': '', 'build': build, 'facts': facts,
+                      'log_tail': insp['log_tail'], 'own_sorry': own, 'refuted_paths': paths}
+        return per
 
 
 def _texts(work: str) -> dict:
@@ -290,7 +347,7 @@ def task_verdict(sig: dict, stub_facts: dict, decls: list, foreign_sorry_ok: boo
 
     While workers prove modules in parallel, `foreign_sorry_ok` permits placeholders in imported modules.
     The final check rejects all remaining placeholders."""
-    problems = []
+    problems = ['Proof uses a refuted claim: ' + ' → '.join(path) for path in sig.get('refuted_paths', [])]
     if foreign_sorry_ok:
         own = sig.get('own_sorry')
         if own is None:

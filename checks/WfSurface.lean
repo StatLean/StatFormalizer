@@ -17,6 +17,12 @@ def meaningDeps (ci : ConstantInfo) : Array Name :=
                     (d.type.getUsedConstants ++ d.all.toArray)
   | ci => ci.type.getUsedConstants
 
+/-- Proof references are checked separately from the statement fingerprint. -/
+def proofDeps (ci : ConstantInfo) : Array Name :=
+  match ci with
+  | .thmInfo th => th.type.getUsedConstants ++ th.value.getUsedConstants
+  | _ => meaningDeps ci
+
 /-- Theorems other than the roots are skipped: by proof irrelevance a proof term inside a definition or a
 statement does not change its meaning, so the lemmas such terms mention are not part of the surface. -/
 partial def surfaceWalk (roots : List Name) (todo : List Name) (seen : Std.HashSet Name) (acc : Array Name) :
@@ -83,10 +89,12 @@ def surfaceMain : M Unit := do
   let mut entries : Array Json := #[]
   let mut external : Std.HashSet Name := {}
   for n in names do
-    entries := entries.push (← surfaceEntry n)
+    let mut deps := #[]
     if let some ci := env.find? n then
       for c in meaningDeps ci do
-        if !(← isOurs c) && !c.isInternal then external := external.insert c
+        if ← isOurs c then deps := deps.push c.toString
+        else if !c.isInternal then external := external.insert c
+    entries := entries.push ((← surfaceEntry n).setObjVal! "dependencies" (toJson deps))
   let st ← get
   let ourAxioms := env.constants.fold (init := #[]) fun acc n ci =>
     match ci with
@@ -94,12 +102,20 @@ def surfaceMain : M Unit := do
     | _ => acc
   let ext := external.toArray.map (·.toString) |>.qsort (· < ·)
   let modules := st.ours.toArray.map (fun i => st.mods[i]!.toString) |>.qsort (· < ·)
-  let ourDecls := env.constants.fold (init := #[]) fun acc n ci =>
+  let localDecls := env.constants.fold (init := #[]) fun acc n ci =>
     if !isOursIn st.ours env n then acc else
     match env.getModuleIdxFor? n with
-    | some i => acc.push (Json.mkObj [("name", toJson n.toString), ("module", toJson st.mods[i.toNat]!.toString),
-                                      ("kind", toJson (kindOf ci)), ("sorry", toJson (directSorry ci))])
+    | some i => acc.push (n, ci, st.mods[i.toNat]!)
     | none => acc
+  let checkProofs := localDecls.any fun (n, _, _) => n.toString.endsWith "_counterexample"
+  let mut ourDecls := #[]
+  for (n, ci, mod) in localDecls do
+    let neg ← if checkProofs && ci.isTheorem then checkNegation n ci.type else pure Json.null
+    let refs := if checkProofs then (proofDeps ci).filter (isOursIn st.ours env) else #[]
+    ourDecls := ourDecls.push (Json.mkObj [
+      ("name", toJson n.toString), ("module", toJson mod.toString),
+      ("kind", toJson (kindOf ci)), ("sorry", toJson (directSorry ci)),
+      ("counterexample", neg), ("refs", toJson (refs.map Name.toString))])
   let j := Json.mkObj [("roots", toJson (roots.map (·.toString))), ("entries", Json.arr entries),
                        ("external", toJson ext), ("our_axioms", toJson ourAxioms),
                        ("modules", toJson modules), ("decls", Json.arr ourDecls)]

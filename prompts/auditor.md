@@ -7,11 +7,13 @@ Check the assumptions, definitions and conclusions of each assigned target again
 - Stage `{{STAGE}}`
 - Assigned targets `{{TARGETS}}`{{NOTE}}
 
+Omit `revision_responses` unless this assignment lists IDs under **Revision questions**. For each listed ID, check the concern against the original source and compare `.audit/before-revision.json` when available. Return one entry per ID with `id`, `decision` (`corrected`, `retained` or `open`) and `reason`. Cite the evidence in a self-contained, publishable reason. Keep private comments out of the report. An open issue prevents approval.
+
 ## Evidence
 
-Read `Task/PROBLEM.md` and `Task/targets.json`. For each assigned target, check the full cited result unless the task explicitly limits its scope. Use the page images in `Task/pages/` or `Task/source/book.pdf` for formulas and standing assumptions. Search `Task/source/book.txt` when available.
+Read `Task/PROBLEM.md` and `Task/targets.json`. For each assigned target, check the full cited result unless the task explicitly limits its scope. Use matching TeX for notation and formulas. Check the rendered pages in `Task/pages/` or `Task/source/book.pdf` when available. Follow the requested revision and report unresolved differences. Search `Task/source/book.txt` when available.
 
-- `Task/mapping.json` links target IDs to public declarations. Check the introductory conditions, ordered source clauses, part labels and binder links in `blueprint/fidelity.json` against the source yourself. Verify that each `lean` excerpt expresses its linked clause. Check both directions for omissions and verify the evidence and classification of each link.
+- `Task/mapping.json` links target IDs to public declarations. Check the introduction, clauses, part labels and binders in `blueprint/fidelity.json` against the source. Trace each distinct condition and conclusion through its `links` or clause evidence. Read each `lean` excerpt in context, following the named definition with the arguments used in the statement. Check both directions for omissions and verify the evidence and classifications.
 - `.audit/facts.md` gives the elaborated types, binder visibility, axioms and proof usage. Check every binder, including data, implicit parameters and instances. Match each quantified variable to the paper and check its symbol, scope and quantifier order. Verify which parameters each witness may depend on.
 - In `.audit/surface.md`, follow the assigned statements through their local definitions, structure fields and instances. For a change, compare `.audit/frozen-surface.md` when present.
 - Consider replies in `DEVIATIONS.md` and earlier reports in `.audit/previous-report-*.json`. Resolve each issue from the current code and source.
@@ -40,7 +42,7 @@ Write strict JSON and stop. Use English for all report text. Label translations 
 
 {{HYPOTHESES}}
 
-Give each independent finding an ID. Choose its `class` from `semantic`, `delivery`, `proof_obligation`, `interpretation` and `infrastructure`. Include a concrete `witness` for semantic findings. For example, an extra binder could produce this entry in `findings`.
+Give each independent finding an ID and list all affected target IDs in `targets`. Choose its `class` from `semantic`, `delivery`, `proof_obligation`, `interpretation` and `infrastructure`. Include a concrete `witness` for semantic findings. For example, an extra binder could produce this entry in `findings`.
 
 ```json
 {

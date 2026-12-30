@@ -16,10 +16,7 @@ def libraryUses (root : Name) : M (Array Name) := do
     seen := seen.insert n
     let some ci := env.find? n | continue
     if ← isOurs n then
-      let deps := match ci with
-        | .thmInfo th => th.type.getUsedConstants ++ th.value.getUsedConstants
-        | _ => meaningDeps ci
-      pending := deps.toList ++ pending
+      pending := (proofDeps ci).toList ++ pending
     else
       if n.isInternal || isPrivateName n then continue
       let mod ← modOf n

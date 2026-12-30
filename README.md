@@ -1,6 +1,6 @@
 <h1 align="center">StatFormalizer</h1>
 
-<p align="center">Faithful formalization of statistical results in Lean 4.</p>
+<p align="center">Formalize statistical results in Lean 4 and compare each statement with your paper.</p>
 
 <p align="center">
   <a href="#quick-start"><img src="docs/img/quick-start.svg" alt="Quick start"></a>
@@ -9,33 +9,39 @@
   <a href="docs/cli.md"><img src="docs/img/cli-guide.svg" alt="CLI guide"></a>
 </p>
 
-StatFormalizer is an agent harness designed for [StatLean](https://github.com/StatLean/Stat-Lean).
-The Formalizer translates a result from your paper into Lean. An independent
-Auditor compares its assumptions, definitions and conclusions with the original
-text. Lean checks the proof.
+StatFormalizer is a skill for **Codex CLI** and **Claude Code**. Given a paper
+and a theorem number, it translates the statement into Lean and searches
+for a proof. It uses the author’s argument as a guide and may find a
+different proof of the same statement.
 
-<p align="center">
-  <a id="how-it-works" href="docs/workflow.md#architecture">
-    <img src="docs/img/architecture.svg" alt="The Auditor can request revisions. Once the statement is approved, the Formalizer and optional Workers build the proof. Lean checks it before StatFormalizer delivers the project and report.">
-  </a>
-</p>
+An **interactive report** displays the source text and the Lean statement
+side by side. You can review the formalization offline without writing Lean code.
 
-Each [verified result](#what-is-verified) includes a Lean project and an offline report.
+[![The words “a measurable graph” and the matching Lean assumption hG highlighted side by side, with the definition and proof usage below.](docs/img/credible-set.png)](docs/index.html)
 
-Use StatFormalizer as a [**skill**](#quick-start) in your coding agent (Codex CLI or
-Claude Code), or run it directly from the [**command line**](docs/cli.md).
+**[Explore the example report](docs/index.html)** · Download the HTML file and
+open it in a browser. Select **a measurable graph** to highlight the Lean
+assumption `hG`, then open **Proof** to see where the argument uses it.
+
+## Why StatFormalizer?
+
+- **Check the translation.** A separate AI session compares the Lean statement and
+  its definitions with your paper. Lean checks the proof of that statement.
+- **Inspect assumptions.** Select a Lean assumption to see why it appears
+  and whether the proof uses it.
+- **Work in parallel.** Additional sessions can prove independent lemmas
+  while the main proof is in progress.
+- **Share a reproducible result.** Coauthors can rebuild the exported project
+  with the same Lean and library versions.
 
 ## Quick start
 
 ### 1. Install the skill
 
-On macOS or Linux, you’ll need **Python 3.9 or later** and a supported coding agent.
-
-| Task | Additional tools |
-| --- | --- |
-| Simulate a run | Git and rsync |
-| Run a proof | Git, rsync, [elan](https://lean-lang.org/install/manual/) for Lean and Lake, and a signed-in coding agent |
-| Extract text and page images from PDFs | Poppler (optional) |
+On macOS or Linux, sign in to Codex CLI or Claude Code. Install **Python 3.9
+or later**, Git, rsync and [elan](https://lean-lang.org/install/manual/),
+the version manager for Lean. Poppler is optional for extracting text and
+page images from PDFs.
 
 <details>
 <summary>macOS · Install tools with Homebrew</summary>
@@ -65,58 +71,90 @@ curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolc
 
 </details>
 
-Download this repository and run these commands in the **StatFormalizer folder**
-containing this README.
+Clone StatFormalizer and install the skill.
 
 ```sh
-python3 --version
+git clone https://github.com/StatLean/StatFormalizer.git
+cd StatFormalizer
 python3 install.py
 ```
 
-The installer looks for `codex` and `claude` on your `PATH`. It links the
-[StatFormalizer skill](skills/statformalizer/SKILL.md) to each agent it finds.
-Keep this folder in place so the links keep working.
-[Manage the links or move the folder](docs/cli.md#manage-skill-links).
+The installer [links the skill](docs/cli.md#manage-skill-links) to each
+supported agent on your `PATH`. Keep the StatFormalizer folder in place
+and use the same installation for all your papers.
+
+StatFormalizer sets up the Lean project for you. The first run can use
+**more than 12 GB** of disk space for Lean, Mathlib and
+[StatLean](https://github.com/StatLean/Stat-Lean). Proof and review sessions
+count toward your coding agent’s usage quota.
 
 <details>
-<summary>Optional · Test the skill with the included example</summary>
+<summary>Try the included example</summary>
 
-Start a new session in the StatFormalizer folder. A dry run simulates the workflow
-without running Lean or starting additional model sessions.
+Start a new agent session in the StatFormalizer folder. A dry run simulates
+the workflow without requiring Lean or starting additional model sessions.
 
 > Use StatFormalizer to dry-run Proposition 1 in examples/credible-set.md.
 
-[Run the full example](docs/cli.md#formalize-a-result) · [View the example output](#example-output)
+For a real proof, ask the same agent to formalize Proposition 1 in
+`examples/credible-set.md` with a two-hour limit. You can also
+[inspect the example output](#example-output).
 
 </details>
 
 ### 2. Formalize a result from your paper
 
-Open a **new coding agent session in your paper folder**. Give the file name
-(PDF, Markdown, plain text or TeX), the result label and any parts to include.
+Start a new Codex CLI or Claude Code session **in your paper folder**.
+Specify the file (PDF, TeX, Markdown or plain text), the result and any
+parts to include.
+
+By default, proof sessions may send search terms to Loogle and LeanExplore.
+For [local searches](docs/configuration.md#library-search), add “Use only
+local library search” to your request.
 
 > Use StatFormalizer to formalize Theorem 3.2 in paper.pdf, including parts (i) and (ii).
-> Limit proof work to two hours. Verify the result and link me to the report.
+> Set a two-hour limit for the run. Verify the result and link me to the report.
 
-The first run can use **more than 12 GB** of disk space for Lean, Mathlib and
-StatLean. Proof and audit sessions count toward your coding agent’s usage quota.
+Runs have no time limit by default. The [two-hour limit](docs/configuration.md#model-and-time-limits)
+in this example starts after setup and includes the review. Final checks can
+finish later.
 
-Replace `NAME` with the run name from your agent’s reply. For a delivered or
-partial run, open `.statformalizer/NAME/REPORT.html` in your paper folder to
-compare each Lean statement with the original text.
+### 3. Inspect the report
 
-If the result is **partial**, check the report for completed proofs, verified
-counterexamples and open questions. `COUNTEREXAMPLE.md` explains any refuted
-claims. You can [resume unfinished work](docs/cli.md#resume-a-run).
+Your agent gives you the run name (`NAME`) and links to the report at
+`.statformalizer/NAME/REPORT.html` when available. You can inspect a
+preview while work continues and refresh it when the run ends.
 
-### 3. Export a verified result
+Select a linked phrase and open **Explanation** to see how Lean represents
+it. **View changes** highlights revisions to the statement, its definitions
+and its links to the paper since the AI reviewer’s first approval.
 
-Once every requested result has passed verification, ask your agent to export it.
+<details>
+<summary>What if the run stops or a statement looks wrong?</summary>
+
+| Situation | What to ask your agent |
+| --- | --- |
+| **Needs review** | Explain the unresolved findings in run NAME and suggest a correction. |
+| **Partial** | Show me which results were proved, which have verified counterexamples and which remain open. |
+| Interrupted or unfinished work | Resume NAME with a new two-hour limit and tell me the new run name. |
+| A questionable assumption | Trace this assumption to the paper and explain how it affects the result. |
+
+[Resume](docs/cli.md#resume-a-run) continues from a checkpoint. Specify a
+new time limit if you want one. [Revise](docs/cli.md#revise-a-formalization)
+requests a fresh review of the interpretation. Both preserve the original run.
+
+</details>
+
+### 4. Export a verified result
+
+When the report shows **Verified**, replace `NAME` with the run name your
+agent provided.
 
 > Use StatFormalizer to export NAME for submission.
 
-Share `formalizations/NAME/`. It contains the Lean project and report from
-the same verified version.
+Share `formalizations/NAME/`, which contains the report and Lean project
+from the same verified version. Keep `.statformalizer/` private because it
+contains the paper, prompts and session logs.
 
 ```text
 your-paper/
@@ -124,35 +162,48 @@ your-paper/
 ├── .statformalizer/NAME/       # Private run files and logs
 └── formalizations/NAME/        # Share this folder
     ├── REPORT.html             # Open in a browser
-    └── lean/                   # Run lake build here
-        ├── Formal.lean
-        ├── Formal/             # Theorem statements and proofs
-        ├── lakefile.toml
-        ├── lake-manifest.json
-        ├── lean-toolchain
-        └── .gitignore
+    └── lean/                   # Lean project and proofs
 ```
 
-To share the full report as `REPORT.md`, [choose Markdown when exporting](docs/cli.md#export-for-submission).
+Coauthors can open the report in a browser and run `lake build` inside
+`lean/` to rebuild the proofs. To let them [check the project against the
+saved audit records](docs/cli.md#verify-an-export-with-evidence), ask for an
+export with evidence. **This also shares your original source.**
+
+## How it works
+
+The **Formalizer** writes the Lean statement. The **Auditor** compares its
+assumptions, definitions and conclusions with the paper and can request
+corrections. Once the Auditor approves the statement, the run continues
+automatically.
+
+The Formalizer can delegate groups of lemmas to **Workers** and records
+substantial changes to the author’s proof strategy in `DEVIATIONS.md`.
+StatFormalizer checks each contribution against the approved statements
+and builds the complete project with Lean.
+
+<p align="center">
+  <a href="docs/workflow.md#architecture">
+    <img src="docs/img/architecture.svg" alt="The Auditor can request revisions. Once the statement is approved, the Formalizer and optional Workers build the proof. Lean checks it before StatFormalizer delivers the project and report.">
+  </a>
+</p>
 
 ## Example output
 
-The interactive report (`REPORT.html`) pairs each result with its Lean statement.
-In the [Bayesian credible set example](examples/credible-set.md), the highlighted
-phrase “a measurable graph” corresponds to the Lean assumption `hG`.
-
-![The report pairs the original proposition with its Lean statement and highlights the measurability assumption.](docs/img/credible-set.png)
+The [credible set example](examples/credible-set.md) illustrates why the
+choice of probability measure matters. In the [report](docs/index.html),
+select the conclusion **P(G) ≥ 1 − γ** and open **Explanation**. The Lean
+expression `π ⊗ₘ K` denotes the joint law of the parameter and the data.
+The coverage bound averages over the prior. A bound for every fixed
+parameter would be stronger.
 
 <details>
 <summary>How to read the report</summary>
 
-In `REPORT.html`, select “a measurable graph” and open **Explanation** to inspect
-the definition of `credibleGraph C`. Open **Proof** to see where the argument uses `hG`.
-
 | Question | Where to look |
 | --- | --- |
 | How does a source phrase translate into Lean? | **Explanation** for the selected phrase or name |
-| Which quantities can a constant depend on? | Select its symbol in the paper or Lean to inspect its type and quantifier order |
+| Which quantities can a constant depend on? | Select its linked symbol in the report to inspect its type and quantifier order |
 | Which assumptions does the proof use? | **Parameters** for each parameter’s type, origin and use in the proof |
 | What did Lean infer? | **Types** for elaborated statements or **Full type** for implicit arguments |
 | How does the proof work? | **Proof** for the Lean code and StatLean references |
@@ -167,25 +218,10 @@ Use **Find** to locate a declaration and **Lean guide** to look up notation.
 
 | Question | What the check covers |
 | --- | --- |
-| Does the proof establish the Lean statement? | Lean checks the proof. StatFormalizer rejects unfinished proofs, checks which axioms each theorem uses and confirms that the approved statements are unchanged. |
-| Does the Lean statement match the paper? | A separate AI agent (the Auditor) compares assumptions, definitions and conclusions with the source. Changes to approved statements or definitions require another review. |
-| What if I edit a proof after delivery? | Ask your agent to [verify the edits](docs/cli.md#verify-proof-edits) before exporting. Lean checks the new proof, and StatFormalizer confirms that the [original approval](docs/workflow.md#what-an-approval-covers) still applies. |
-
-When [reviewing the translation](docs/workflow.md#independent-audit), compare the
-quantifiers, domains and assumptions with the paper. In the credible set example,
-the bound holds on average over the prior. A bound for every fixed parameter would
-be a stronger claim.
-
-## What to expect
-
-- **Time and cost.** Runs have no deadline by default. [Set a time limit](docs/configuration.md#model-and-time-limits)
-  to control usage.
-- **Interruptions.** [Resume by run name](docs/cli.md#resume-a-run) to continue
-  from the last checkpoint. See [run statuses](docs/workflow.md#results) for other outcomes.
-- **Privacy.** Your coding agent reads the paper. Proof sessions can send search
-  terms to Loogle and LeanExplore. [Local library search](docs/configuration.md#library-search)
-  disables those queries. Keep `.statformalizer/` private. It contains the source,
-  prompts and session logs.
+| What does **Verified** mean? | Every result listed in the run has an approved Lean statement and a checked proof. StatFormalizer rejects unfinished proofs (`sorry`) anywhere in the project. Each target theorem may depend only on the axioms `propext`, `Classical.choice` and `Quot.sound`. |
+| Who checks that the statement matches the paper? | The AI Auditor reviews the translation. Changes to the statement, its definitions or its links to the paper require [fresh approval](docs/workflow.md#what-an-approval-covers) before delivery. |
+| What does **Counterexample verified** mean? | Lean checked a proof of the negation of the displayed statement. Check the witness against the paper, especially where the statement depends on an interpretation or a boundary convention. |
+| What if I edit a proof after delivery? | Edit the proof in `.statformalizer/NAME/stable/` and ask your agent to [verify the edits](docs/cli.md#verify-proof-edits) before exporting again. Lean checks the new proof. StatFormalizer checks whether the original approval still applies. |
 
 ## More example prompts
 
@@ -193,15 +229,18 @@ be a stronger claim.
 | --- | --- |
 | Check setup | Use StatFormalizer to check my setup. |
 | Prove related results together | Use StatFormalizer to formalize Lemma 3.1 and Theorem 3.2 in paper.pdf in one run. |
-| Formalize a whole paper | Use StatFormalizer to formalize all theorems, lemmas, propositions and corollaries in paper.pdf, including all parts and appendices. |
+| Formalize a whole paper | Use StatFormalizer to list and formalize all theorems, lemmas, propositions and corollaries in paper.pdf, including all parts and appendices. |
 | Limit resources | Use StatFormalizer to formalize Theorem 3.2 in paper.pdf with a 32 GiB memory budget and 50% of the CPUs. |
-| Limit search | Use StatFormalizer to formalize Theorem 3.2 in paper.pdf using only local library search. |
 | Inspect an assumption | In run NAME, show me where the source assumes measurability and how Lean uses it. |
-| Continue work | Use StatFormalizer to resume the interrupted run NAME. |
-| Check an edit | I edited a proof in `.statformalizer/NAME/stable/`. Use StatFormalizer to recheck it and refresh the report. |
+| Request a correction | Revise NAME. Check whether the constant in Theorem 3.2 may depend on the sample size. Correct the quantifiers if needed. |
 
 ## Documentation
 
-- [Command line](docs/cli.md) · Check your setup, run, resume, verify and export.
+- [Command line](docs/cli.md) · Run StatFormalizer directly, resume work and [choose what to export](docs/cli.md#export-for-submission).
 - [Configuration](docs/configuration.md) · Choose models, set resource budgets and configure library search.
 - [Workflow and verification](docs/workflow.md) · Explore statement approval, parallel proofs and recovery.
+
+## License
+
+StatFormalizer uses the [Apache License 2.0](LICENSE).
+The bundled [KaTeX](templates/vendor/katex/LICENSE) files carry their own license.

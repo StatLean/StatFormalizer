@@ -211,7 +211,7 @@ class Workers(Base):
         self.assertLess(max(a[0], b[0]), min(a[1], b[1]), 'workers must overlap in time')
         self.assertEqual(sorted(x['state'] for x in r['tasks']), ['verified', 'verified'])
 
-    def test_lean_feedback_is_scoped_to_proof_sessions(self):
+    def test_lean_style_and_feedback_are_scoped_to_proof_sessions(self):
         def formalizer(s):
             until(s, 'task_update', 'Task A verified and integrated')
             finish(s)
@@ -220,8 +220,10 @@ class Workers(Base):
         self.assertEqual(result['terminal'], 'delivered')
         self.assertTrue(result['lean_lsp_configured'])
         self.assertEqual({s.spec.role for s in backend.sessions}, {'formalizer', 'worker', 'auditor'})
+        style = (PROMPTS / 'lean_style.md').read_text(encoding='utf-8').strip()
         for session in backend.sessions:
             proof = session.spec.role != 'auditor'
+            self.assertEqual(session.spec.prompt.count(style), 1 if proof else 0)
             self.assertEqual(session.spec.lean_lsp, cmd if proof else ())
             self.assertEqual('lean_diagnostic_messages' in session.spec.prompt, proof)
 
@@ -306,6 +308,27 @@ class Prompts(unittest.TestCase):
     def commands(path):
         return set(re.findall(r'\./wf ([a-z]+)', path.read_text(encoding='utf-8')))
 
+    def test_search_guidance_matches_available_tools(self):
+        ep = object.__new__(Episode)
+        ep.lean_lsp = ()
+        ep.libraries = {'statlean': 'abc'}
+        ep.stoogle = SimpleNamespace(commit='abc', mode='lexical')
+        for tools in ([], ['loogle'], ['leanexplore'], ['stoogle'], ['stoogle', 'loogle', 'leanexplore']):
+            with self.subTest(tools=tools):
+                ep.search_tools = tools
+                text = ep.proof_prompt('')
+                calls = re.findall(r"\./wf search (\w+) '([^']+)'", text)
+                self.assertCountEqual([tool for tool, _ in calls], tools)
+                self.assertIn('rg -n', text)
+                self.assertEqual('mathematical keywords' in text, 'stoogle' in tools)
+                self.assertEqual('private source text' in text, bool({'loogle', 'leanexplore'} & set(tools)))
+
+        ep.search_tools = ['stoogle']
+        ep.stoogle.mode = 'hybrid'
+        text = ep.proof_prompt('')
+        self.assertIn('mathematical concept or known Lean name', text)
+        self.assertNotIn('mathematical keywords', text)
+
     def test_named_commands_exist(self):
         wf = (PROMPTS.parent / 'wf' / 'wf').read_text(encoding='utf-8')
         for path in PROMPTS.glob('*.md'):
@@ -313,15 +336,16 @@ class Prompts(unittest.TestCase):
                 self.assertIn(f"command('{cmd}'", wf, f'{path.name} mentions ./wf {cmd}')
 
     def test_role_prompts_name_only_granted_commands(self):
+        shared = ('lean_style.md', 'lean_lsp.md')
         for slots in (0, 2):
             allowed = set(Episode._formalizer_commands(SimpleNamespace(worker_slots=slots)))
-            names = ['formalizer.md', 'efficiency.md', 'recovery.md', 'lean_lsp.md']
+            names = ['formalizer.md', 'efficiency.md', 'recovery.md', *shared]
             if slots:
                 names.append('delegation.md')
             for name in names:
                 with self.subTest(prompt=name, worker_slots=slots):
                     self.assertLessEqual(self.commands(PROMPTS / name), allowed)
-        for name in ('worker.md', 'lean_lsp.md'):
+        for name in ('worker.md', *shared):
             with self.subTest(prompt=name, role='worker'):
                 self.assertLessEqual(self.commands(PROMPTS / name), {'status', 'report', 'lean', 'build'})
 

@@ -20,6 +20,14 @@ def finish(session):
     wait_for(session, ['finish_result'])
 
 
+def answer_revision(s, decision='retained'):
+    report(s)
+    path = Path(s.workspace, '.audit/report.json')
+    data = read_json(path)
+    data['revision_responses'] = [dict(id='R1', decision=decision, reason='Lemma 1 specifies this bound.')]
+    atomic_json(path, data)
+
+
 class Lifecycle(Base):
     def test_default_role_efforts(self):
         ep, _ = self.episode(1, {})
@@ -57,6 +65,22 @@ class Lifecycle(Base):
             worker.deadline = None
             ep.write_state()
             self.assertIsNone(read_json(work / '.wf/state.json')['seconds_left'])
+
+    def test_proof_plan_stays_with_the_proof_team(self):
+        plan = 'blueprint/src/content.tex'
+
+        class Planned(SurfaceVerifier):
+            def check(self, live, stage):
+                return dict(super().check(live, stage), blueprint={plan: 'Proof sketch'})
+
+        def review(s):
+            self.assertFalse(Path(s.workspace, plan).exists())
+            self.assertTrue(Path(s.workspace, 'blueprint/fidelity.json').is_file())
+            report(s)
+
+        ep, _ = self.episode(0, {'formalizer': finish, 'auditor': review}, verifier=Planned())
+        self.assertEqual(ep.run()['terminal'], 'delivered')
+        self.assertEqual(Path(ep.root, 'stable', plan).read_text(), 'Proof sketch')
 
     def test_private_sources_survive_restart_and_resume_without_archiving_copies(self):
         book = Path(self.task, 'source/tex/chapter.tex')
@@ -237,6 +261,10 @@ class Lifecycle(Base):
             s.wf('report', '--status', 'done')
 
         def resume(s):
+            state = read_json(Path(s.workspace, '.wf/state.json'))
+            self.assertEqual(state['last_check']['stage'], 'resume')
+            self.assertEqual(state['inspection']['targets'][0]['id'], 'T1')
+            self.assertEqual(state['approved_by'], state['last_audit']['auditor'])
             self.assertEqual(Path(s.workspace, 'Formal/Main.lean').read_text(), 'checked')
             self.assertIn('Continue', Path(s.workspace, 'NOTES.md').read_text())
             drafts = Path(s.workspace, '.wf/inbox/files/recovery')
@@ -256,13 +284,186 @@ class Lifecycle(Base):
         self.assertFalse(Path(nxt.root, 'stable/NOTES.md').exists())
         self.assertEqual(read_json(root / 'result.json')['terminal'], 'interrupted')
 
-    def resume_episode(self, old, name, behaviours):
+        revised = self.resume_episode(ep, 'revised', {'formalizer': finish, 'auditor': answer_revision}, slots=1)
+        revised.revise_feedback = ['Review the bound first']
+        result = revised.run()
+        self.assertEqual((result['terminal'], result['audits'], result['tasks']), ('delivered', 1, []))
+        self.assertEqual([s.role for s in revised.sessions], ['formalizer', 'auditor'])
+
+    def test_resume_rechecks_the_full_assignment_before_starting_a_worker(self):
+        class TwoProofs(SurfaceVerifier):
+            def signatures(self, live, file, decls, overlay=None):
+                sig = super().signatures(live, file, decls, overlay)
+                sig['own_sorry'] = ['Formal.main', 'Formal.other']
+                return sig
+
+        def pause(s):
+            s.write('Formal/Main.lean', 'checked')
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            first._on_signal(signal.SIGTERM, None)
+            s.sleep(1)
+
+        first, _ = self.episode(1, {'formalizer': pause, 'auditor': report})
+        self.assertEqual(first.run()['terminal'], 'interrupted')
+        path = Path(first.root, 'resume.json')
+        state = read_json(path)
+        # A run can stop after submission but before the signature check returns.
+        state['tasks'] = [dict(id='Main', file='Formal/Main.lean', decls=['Formal.main'], card='proof')]
+        atomic_json(path, state)
+
+        def resume(s):
+            msg = wait_for(s, ['task_update'], 5)
+            self.assertIn('list exactly the open declarations', msg['text'])
+            finish(s)
+
+        nxt = self.resume_episode(first, 'again', {'formalizer': resume}, slots=1, verifier=TwoProofs())
+        result = nxt.run()
+        self.assertEqual(result['terminal'], 'delivered', [s.result() for s in nxt.sessions])
+        self.assertEqual(result['tasks'][0]['attempts'], 0)
+
+    def resume_episode(self, old, name, behaviours, slots=0, verifier=None):
         root = Path(self.d, name)
         backend = FakeBackend(str(root / 'sessions'), behaviours)
-        ep = Episode(name, 0, str(Path(old.root, 'input')), self.env, str(root), backend,
-                     SurfaceVerifier(), limits=fast_limits(max_formalizer_sessions=1))
+        ep = Episode(name, slots, str(Path(old.root, 'input')), self.env, str(root), backend,
+                     verifier or SurfaceVerifier(), limits=fast_limits(max_formalizer_sessions=1))
         ep.resume_from = old.root
         return ep
+
+    def test_revise_compares_the_parent_and_requires_a_new_audit(self):
+        def author(s):
+            for value in ('original', 'published'):
+                s.write('Formal/Main.lean', value)
+                s.wf('audit')
+                wait_for(s, ['audit_result'])
+            finish(s)
+
+        parent, _ = self.episode(0, {'formalizer': author, 'auditor': report})
+        old = parent.run()
+        root = Path(parent.root)
+        before = snapshot.manifest(root / 'report')
+        (root / 'stable/Formal/Main.lean').write_text('uncommitted')
+
+        def edit(s):
+            self.assertIn('Check the bound', s.spec.prompt)
+            self.assertEqual(Path(s.workspace, 'Formal/Main.lean').read_text(), 'published')
+            s.write('Formal/Main.lean', 'revised')
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            finish(s)
+
+        def audit(s):
+            self.assertIn('Check the bound', s.spec.prompt)
+            self.assertTrue(Path(s.workspace, '.audit/before-revision.json').is_file())
+            answer_revision(s, 'corrected')
+
+        new = self.resume_episode(parent, 'revision', {'formalizer': edit, 'auditor': audit})
+        new.revise_feedback = ['Check the bound']
+        result = new.run()
+        self.assertEqual(result['terminal'], 'delivered', [s.result() for s in new.sessions])
+        self.assertEqual(result['audits'], 1)
+        self.assertEqual(result['revision']['checkpoint'], old['checkpoint'])
+        record = read_json(Path(new.root, 'report/verified.json'))
+        self.assertTrue(record['compares_previous'])
+        self.assertEqual(record['initial']['checks']['fingerprint'], old['workflow']['frozen_fingerprint'])
+        self.assertTrue(record['changes']['declarations'])
+        self.assertEqual(record['revision_responses'][0]['decision'], 'corrected')
+        self.assertNotIn('Check the bound', Path(new.root, 'REPORT.html').read_text())
+        md = export(new.root, 'md').read_text()
+        self.assertIn('Lemma 1 specifies this bound.', md)
+        self.assertIn('Changes since the previous version', md)
+        self.assertEqual(snapshot.manifest(root / 'report'), before)
+        self.assertEqual((root / 'stable/Formal/Main.lean').read_text(), 'uncommitted')
+
+    def test_revise_unchanged_finish_retries_missing_answers(self):
+        original, _ = self.episode(0, {'formalizer': finish, 'auditor': report})
+        self.assertEqual(original.run()['terminal'], 'delivered')
+
+        def review(s):
+            if s.name == 'auditor-1':
+                report(s)
+            else:
+                answer_revision(s)
+
+        new = self.resume_episode(original, 'revision', {'formalizer': finish, 'auditor': review})
+        new.revise_feedback = ['Explain the bound']
+        result = new.run()
+        self.assertEqual(result['terminal'], 'delivered')
+        self.assertEqual(result['audit_verdicts'], ['INCOMPLETE', 'PASS'])
+        data = read_json(Path(new.root, 'report/verified.json'))
+        self.assertTrue(data['statements_unchanged'])
+        self.assertEqual(data['revision_responses'][0]['decision'], 'retained')
+        self.assertNotIn('changes', data)
+        copy = publication.export(Path(new.root), Path(self.d, 'out'), evidence=True)
+        self.assertNotIn('Explain the bound', (copy / 'evidence/verification.json').read_text())
+        resumed = self.resume_episode(new, 'again', {'formalizer': finish})
+        self.assertEqual(resumed.run()['audits'], 0)
+        self.assertEqual(read_json(Path(resumed.root, 'report/verified.json'))['revision_responses'],
+                         data['revision_responses'])
+
+    def test_interrupted_revision_keeps_request_and_baseline(self):
+        def pause(s):
+            revised._on_signal(signal.SIGINT, None)
+            s.sleep(1)
+
+        original, _ = self.episode(0, {'formalizer': finish, 'auditor': report})
+        self.assertEqual(original.run()['terminal'], 'delivered')
+        revised = self.resume_episode(original, 'revision', {'formalizer': pause})
+        revised.revise_feedback = ['Explain the bound']
+        self.assertEqual(revised.run()['terminal'], 'interrupted')
+        saved = read_json(Path(revised.root, 'resume.json'))
+        self.assertIsNone(saved['approved'])
+        self.assertTrue(saved['initial_hash'])
+        resumed = self.resume_episode(revised, 'again', {'formalizer': finish, 'auditor': answer_revision})
+        result = resumed.run()
+        self.assertEqual(result['terminal'], 'delivered')
+        self.assertEqual(result['revision'], saved['revision'])
+        self.assertEqual(result['workflow']['initial_hash'], saved['initial_hash'])
+        self.assertIn('Explain the bound', resumed.sessions[1].spec.prompt)
+
+    def test_revision_open_question_prevents_delivery(self):
+        original, _ = self.episode(0, {'formalizer': finish, 'auditor': report})
+        self.assertEqual(original.run()['terminal'], 'delivered')
+        new = self.resume_episode(original, 'again', {'formalizer': finish,
+                                                       'auditor': lambda s: answer_revision(s, 'open')})
+        new.limits.max_audits = 1
+        new.revise_feedback = ['Check the bound']
+        result = new.run()
+        self.assertEqual(result['terminal'], 'needs_review')
+        self.assertIsNone(result['workflow']['approved_audit'])
+        self.assertIn('Unresolved revision questions', Path(new.root, 'REPORT.html').read_text())
+
+    def test_proof_guidance_keeps_approval(self):
+        parent, _ = self.episode(0, {'formalizer': finish, 'auditor': report})
+        self.assertEqual(parent.run()['terminal'], 'delivered')
+        new = self.resume_episode(parent, 'proof', {'formalizer': finish})
+        new.proof_guidance = ['Use the coupling argument']
+        result = new.run()
+        self.assertEqual((result['terminal'], result['audits']), ('delivered', 0))
+        self.assertIn('Use the coupling argument', new.sessions[0].spec.prompt)
+        self.assertNotIn('revision', result)
+
+    def test_resume_preserves_the_first_approval_after_revisions(self):
+        def pause(s):
+            for value in ('first', 'second'):
+                s.write('Formal/Main.lean', value)
+                s.wf('audit')
+                wait_for(s, ['audit_result'])
+            ep._on_signal(signal.SIGINT, None)
+            s.sleep(1)
+
+        ep, _ = self.episode(0, {'formalizer': pause, 'auditor': report})
+        self.assertEqual(ep.run()['terminal'], 'interrupted')
+        initial = Path(ep.root, 'report/initial.json')
+        first = read_json(initial)['reader']
+        self.assertEqual(first['auditor'], 'auditor-1')
+        resumed = self.resume_episode(ep, 'again', {'formalizer': finish})
+        result = resumed.run()
+        self.assertEqual(result['terminal'], 'delivered')
+        self.assertEqual(result['workflow']['initial_hash'], sha256_file(initial))
+        final = read_json(Path(resumed.root, 'report/verified.json'))
+        self.assertEqual(final['initial'], first)
+        self.assertEqual(final['auditor'], 'auditor-2')
 
     def test_repeated_interruption_before_approval(self):
         def pause(s):
@@ -391,6 +592,26 @@ class Lifecycle(Base):
         self.assertEqual(restored['wait_timeout'], 11)
         self.assertEqual((restored['backend'], restored['model']), ('claude', ''))
 
+    def test_revise_cli_collects_questions_and_pins_the_source(self):
+        root = Path(self.d)
+        atomic_json(root / 'resume.json', dict(libraries={'statlean': None},
+                                                source_hash=snapshot.source_hash(self.task)))
+        Path(self.task).rename(root / 'input')
+        args = ['revise', str(root), '--feedback', 'Check the domain', '--feedback', 'Inspect the quantifiers']
+        with patch.object(cli, 'run_one', return_value=0) as run:
+            self.assertEqual(cli.main(args), 0)
+            cfg, request = run.call_args.args
+            self.assertEqual(request.feedback, ['Check the domain', 'Inspect the quantifiers'])
+            self.assertIsNone(cfg['statlean'])
+            with patch('sys.stderr'):
+                for options in (args[:2], args[:2] + ['--feedback', '  ']):
+                    with self.assertRaises(SystemExit):
+                        cli.main(options)
+                (root / 'input/PROBLEM.md').write_text('different source')
+                with self.assertRaises(SystemExit):
+                    cli.main(args)
+            run.assert_called_once()
+
     def test_tex_input(self):
         path = Path(self.d, 'paper.tex')
         path.write_text('\\input{defs}\n% \\input{ignored}\n\\include{lemma.tex}')
@@ -405,3 +626,23 @@ class Lifecycle(Base):
         path.write_text('\\input{missing}')
         with self.assertRaisesRegex(ValueError, 'Missing'):
             snapshot.prepare_task(Path(self.d, 'missing'), path, ['Lemma'])
+
+    def test_tex_and_rendered_pdf_keep_separate_source_evidence(self):
+        root = Path(self.d)
+        tex, pdf = root / 'main.tex', root / 'printed.pdf'
+        (root / 'chapters').mkdir()
+        (root / 'chapters/body.tex').write_text(r'\label{bound}\rate')
+        tex.write_text(r'\newcommand{\rate}{\sqrt{n}}\input{chapters/body}')
+        pdf.write_bytes(b'%PDF-1.7\n% Different revision')
+        task = Path(snapshot.prepare_task(root / 'pair', tex, ['Bound'], pdf=pdf))
+        self.assertEqual((task / 'source/book.txt').read_text(), r'\newcommand{\rate}{\sqrt{n}}\label{bound}\rate')
+        self.assertEqual((task / 'source/book.pdf').read_bytes(), pdf.read_bytes())
+        self.assertIn('follow the TeX', (task / 'PROBLEM.md').read_text())
+        initial = snapshot.source_hash(task)
+        (task / 'source/book.pdf').write_bytes(b'%PDF-1.7\n% New printing')
+        self.assertNotEqual(snapshot.source_hash(task), initial)
+        with self.assertRaisesRegex(ValueError, '--source FILE.tex'):
+            snapshot.prepare_task(root / 'bad', pdf, ['Bound'], pdf=pdf)
+        with patch.object(cli, 'dry_run', return_value=0) as dry:
+            self.assertEqual(cli.main(['dry-run', '--source', str(tex), '--pdf', str(pdf), '--target', 'Bound']), 0)
+            dry.assert_called_once()

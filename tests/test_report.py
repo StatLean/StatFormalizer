@@ -22,6 +22,177 @@ def finish(s):
 
 
 class Report(Base):
+    def reader(self, ep):
+        html = Path(ep.root, 'REPORT.html').read_text()
+        return json.loads(html.split('id="data">', 1)[1].split('</script>', 1)[0])
+
+    def test_definition_links_survive_approval_delivery_and_export(self):
+        class Bound(SurfaceVerifier):
+            def check(self, live, stage):
+                check = super().check(live, stage)
+                check['surface']['dependencies'] = {'Formal.main': ['Formal.score']}
+                check['surface']['items'][1]['source'] = 'def score := 2 + 3'
+                return check
+
+        phrase = dict(decl='Formal.main', phrase='the score', definition='Formal.score', lean='2 + 3')
+        previews = []
+
+        def author(s):
+            path = Path(s.workspace, fidelity.PATH)
+            record = read_json(path)
+            record['T1'].update(lead='Given the score,', links=[phrase])
+            path.write_text(json.dumps(record))
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            previews.append(self.reader(ep))
+            finish(s)
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': accept}, verifier=Bound())
+        self.assertEqual(ep.run()['terminal'], 'delivered')
+        report.export(ep.root)
+        for view in [*previews, self.reader(ep)]:
+            self.assertEqual(view['items'][0]['links'], [dict(phrase='the score', definition='Formal.score',
+                                                              lean='2 + 3', path=['Formal.score'])])
+        self.assertIn('2 + 3', report.export(ep.root, 'md').read_text())
+
+    def test_first_approval_precedes_proof_and_only_changed_statements_need_two_views(self):
+        seen = []
+
+        def author(s):
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            seen.append(self.reader(ep))
+            finish(s)
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': accept})
+        result = ep.run()
+        self.assertEqual(result['terminal'], 'delivered')
+        self.assertEqual(seen[0]['terminal'], 'initial')
+        self.assertEqual(seen[0]['verdict'], 'PASS')
+        self.assertNotIn('effectively_used', seen[0]['items'][0]['binders'][0])
+        self.assertNotIn('unused_hypotheses', seen[0]['checks'])
+        final = self.reader(ep)
+        self.assertEqual(final['terminal'], 'delivered')
+        self.assertTrue(final['statements_unchanged'])
+        self.assertNotIn('initial', final)
+        self.assertNotIn('changes', final)
+        self.assertEqual(report.load_initial(ep.root, result['workflow']['initial_hash'])['reader'], seen[0])
+
+    def test_comparison_shows_the_signature_unless_the_change_is_implicit(self):
+        before = dict(role='main', type='x ≤ y', lean_signature='bound : x ≤ y', full_type='@LE.le Nat inst x y')
+        after = dict(before, type='x < y', lean_signature='bound : x < y', full_type='@LT.lt Nat inst x y')
+        self.assertEqual(report._comparison_text(before, after), ('bound : x ≤ y', 'bound : x < y'))
+        hidden = dict(before, full_type='@LE.le Int inst x y')
+        self.assertEqual(report._comparison_text(before, hidden), (before['full_type'], hidden['full_type']))
+        self.assertEqual(report._comparison_text(None, after), (None, 'bound : x < y'))
+
+    def test_only_the_first_approval_and_the_final_definition_survive(self):
+        class Definitions(SurfaceVerifier):
+            def check(self, live, stage):
+                check = super().check(live, stage)
+                value = check['texts']['Formal/Main.lean']
+                check['surface']['hashes']['Formal.main'] = ['theorem', 'T', None]
+                check['surface']['items'][1]['source'] = 'def score := ' + value
+                return check
+
+        def author(s):
+            for value in ['1', '2', '3']:
+                s.write('Formal/Main.lean', value)
+                s.wf('audit')
+                wait_for(s, ['audit_result'])
+            finish(s)
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': accept}, verifier=Definitions())
+        result = ep.run()
+        self.assertEqual(result['terminal'], 'delivered')
+        final = self.reader(ep)
+        self.assertEqual(final['initial']['auditor'], 'auditor-1')
+        self.assertEqual(final['auditor'], 'auditor-3')
+        self.assertEqual(final['changes']['declarations'], [
+            dict(name='Formal.score', kind='Changed', before='def score := 1', after='def score := 3')])
+        self.assertNotIn('def score := 2', json.dumps(final))
+        md = report.export(ep.root, 'md').read_text()
+        self.assertIn('def score := 1', md)
+        self.assertIn('def score := 3', md)
+        self.assertEqual(report.export(ep.root).name, 'REPORT.html')
+        self.assertEqual(self.reader(ep), final)
+
+    def test_edited_baseline_cannot_supply_a_comparison(self):
+        def author(s):
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            (Path(ep.root) / report.INITIAL).write_text('{}')
+            finish(s)
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': accept})
+        self.assertEqual(ep.run()['terminal'], 'delivered')
+        data = self.reader(ep)
+        self.assertNotIn('initial', data)
+        self.assertNotIn('statements_unchanged', data)
+        self.assertIn('could not be validated', str(data['notes']))
+
+    def test_review_stop_displays_open_items_without_granting_approval(self):
+        def author(s):
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+
+        def auditor(s):
+            accept(s, 'FAIL', findings=[dict(id='F1', targets=['T1'], **{'class': 'semantic'},
+                                             claim='A missing condition', witness='zero')], items=['Formal.main'])
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': auditor}, max_audits=1)
+        result = ep.run()
+        self.assertEqual(result['terminal'], 'needs_review')
+        self.assertFalse(report.is_verified(result))
+        self.assertEqual(result['workflow']['report_file'], 'REPORT.html')
+        data = self.reader(ep)
+        self.assertEqual(data['terminal'], 'needs_review')
+        self.assertEqual(data['items'][1]['review']['verdict'], 'open')
+        self.assertEqual(data['findings'][0]['targets'], ['T1'])
+        self.assertIn('A missing condition', report.render(data, 'md'))
+        self.assertFalse((Path(ep.root) / report.INITIAL).exists())
+        self.assertFalse((Path(ep.root) / report.RECORD).exists())
+        with self.assertRaises(ValueError):
+            report.export(ep.root)
+        self.assertEqual(self.reader(ep), data)
+
+    def test_coverage_failure_produces_a_readable_preview(self):
+        def author(s):
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+
+        def invalid(s):
+            s.write('.audit/report.json', '{}')
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': invalid}, max_audits=1)
+        result = ep.run()
+        self.assertEqual(result['terminal'], 'needs_review')
+        data = self.reader(ep)
+        self.assertEqual(data['verdict'], 'INCOMPLETE')
+        self.assertTrue(all(i['review']['verdict'] == 'open' for i in data['items']))
+        self.assertIn('No valid report', str(data['notes']))
+
+    def test_correspondence_changes_do_not_require_a_lean_edit(self):
+        def author(s):
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            path = Path(s.workspace, fidelity.PATH)
+            proof = read_json(path)
+            proof['T1']['hypotheses'][0]['evidence'] = 'Definition 2'
+            path.write_text(json.dumps(proof))
+            s.wf('audit')
+            wait_for(s, ['audit_result'])
+            s.wf('finish', '--partial')
+            wait_for(s, ['finish_result'])
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': accept})
+        self.assertEqual(ep.run()['terminal'], 'partial')
+        data = self.reader(ep)
+        self.assertEqual(data['changes']['declarations'], [])
+        self.assertEqual(data['changes']['correspondence'], [dict(target='T1', fields=['hypotheses'])])
+        self.assertEqual(data['initial']['items'][0]['binders'][0]['evidence'], 'Lemma 1')
+        self.assertEqual(data['items'][0]['binders'][0]['evidence'], 'Definition 2')
+
     def test_partial_negation_is_readable_and_does_not_approve_the_claim(self):
         class Negation(SurfaceVerifier):
             def check(self, live, stage):

@@ -13,6 +13,7 @@
   <a href="#check-your-setup">Setup</a>&nbsp;·
   <a href="#formalize-a-result">Run</a>&nbsp;·
   <a href="#resume-a-run">Resume</a>&nbsp;·
+  <a href="#revise-a-formalization">Revise</a>&nbsp;·
   <a href="#verify-proof-edits">Verify</a>&nbsp;·
   <a href="#export-for-submission">Export</a>&nbsp;·
   <a href="#render-a-saved-report">Reports</a>&nbsp;·
@@ -64,6 +65,7 @@ python3 -m workflow.cli run --source examples/credible-set.md --target "Proposit
 | Option | What it does |
 | --- | --- |
 | `--source FILE` | Reads your paper from a PDF, Markdown, plain text or TeX file. |
+| `--pdf FILE` | Adds the rendered PDF for a TeX source so the reviewers can check formulas and page references. |
 | `--target LABEL` | Selects a result by label or description. Repeat it for related results. |
 | `--accept` | Rebuilds a copy of the project and [repeats the Lean checks](workflow.md#when-the-project-is-checked-again) before delivery. The skill includes this option automatically. |
 
@@ -78,8 +80,8 @@ python3 -m workflow.cli run --source /path/to/paper.pdf \
 
 The CLI prints the run folder after `Run:`. If the path ends in
 `.statformalizer/proposition-1/`, use `proposition-1` for `NAME` below.
-Open `REPORT.html` there to see [which results passed](workflow.md#results)
-in a delivered or partial run.
+When the CLI prints `Statement preview:`, open the report to inspect the
+statements. Refresh it after the run to see [which results passed](workflow.md#results).
 
 The CLI creates `.statformalizer/` in the directory where you run it. The skill
 uses your paper folder. To work with a run from another directory, replace
@@ -88,6 +90,7 @@ uses your paper folder. To work with a run from another directory, replace
 | Goal | After `python3 -m workflow.cli` |
 | --- | --- |
 | Continue unfinished work | [`resume NAME --accept`](#resume-a-run) |
+| Request a correction or a fresh source review | [`revise NAME --feedback "…" --accept`](#revise-a-formalization) |
 | Check a proof you edited after delivery | [`verify NAME`](#verify-proof-edits) |
 | Share a verified project | [`export NAME`](#export-for-submission) |
 | Recreate a report from saved results | [`report NAME`](#render-a-saved-report) |
@@ -111,8 +114,11 @@ python3 -m workflow.cli dry-run --source examples/credible-set.md --target "Prop
   StatFormalizer generates one and adds a number if needed.
 - **Location.** Set `LW_ROOT` to the absolute path of your paper folder to
   keep runs and exports there. Use the same setting for later commands.
-- **TeX.** Use literal `\input{...}` and `\include{...}` paths relative to the
-  main file. If macros load the files, use the compiled PDF.
+- **TeX.** Use `--source main.tex --pdf paper.pdf` when you have both files for
+  the same revision. The TeX determines the requested text. Reviewers check
+  the PDF for rendering and flag differences. The PDF is optional.
+  Use literal `\input{...}` and `\include{...}` paths relative to the main
+  file. If macros load the files, use the compiled PDF as `--source`.
 - **Prepared tasks.** Use `--task DIR` in place of `--source` and `--target`
   for a folder containing `targets.json`, `PROBLEM.md` and `source/`.
 
@@ -133,7 +139,33 @@ for subsequent commands. The previous backend, model, search and scheduling
 settings carry over unless you override them or supply a new configuration.
 To limit the new run, pass `--wall-s` again.
 
-<a id="recheck-a-saved-project"></a>
+For a proof strategy suggestion, add `--feedback "Try the author's coupling argument"`.
+This goes to the Formalizer and keeps any valid statement approval.
+
+## Revise a formalization
+
+Use `revise` to investigate suspected drift, correct a definition or repair
+the correspondence between a passage and its Lean expression. Stop an active
+run first. Give each question its own `--feedback`.
+
+```sh
+python3 -m workflow.cli revise NAME --accept \
+  --feedback "In Theorem 3.2, is the bound uniform in n?" \
+  --feedback "Check the link from the probability bound to its Lean definition."
+```
+
+The new run starts from the saved checkpoint with the same paper, targets,
+library versions and proof files. Uncommitted edits in `stable/` stay in
+the original folder. The Formalizer investigates the issues. In a separate
+session, the Auditor reviews all targets and answers each question. Use the new
+run name for further work, including `resume` if revision is interrupted.
+
+Open **View changes** to compare against the previous approved version.
+If the interpretation stayed the same, **Revision review** explains why.
+Your questions are saved in the run folder and shared with the proof and
+review sessions. The reader includes the Auditor's reasons.
+
+For a different source edition or set of targets, [start a new run](#formalize-a-result).
 
 ## Verify proof edits
 
@@ -150,8 +182,8 @@ the new proof. StatFormalizer checks that the approved claim, definitions and
 links to the source still match. On success, it commits the edits in `stable/`
 and updates the report.
 
-If you changed the source, theorem statement or a definition it relies on,
-[start a new run](#formalize-a-result) so the Auditor can review the change.
+For a change to a theorem statement or one of its definitions, describe
+the requested correction with [`revise`](#revise-a-formalization).
 
 <details>
 <summary>What happens if a check fails?</summary>
@@ -161,7 +193,7 @@ A failed recheck blocks export. The previous report moves to
 Check the command output for the failure. Fix proof errors and retry `verify`.
 If the new proof leaves an assumption unused and the saved audit does not
 cover it, `verify` stops. Restore the previous proof and rerun `verify`, or
-[start a new run](#formalize-a-result) for a fresh review.
+[request a fresh review](#revise-a-formalization) from the saved checkpoint.
 
 </details>
 
@@ -174,35 +206,57 @@ run with a current verified report.
 python3 -m workflow.cli export proposition-1
 ```
 
-Share the [export folder](../README.md#3-export-a-verified-result),
-`formalizations/proposition-1/` in this example. Your collaborator can open
-`REPORT.html` offline and run `lake build` inside `lean/` to check the proofs.
-The first build may download Lean and library dependencies.
+Share the [export folder](../README.md#4-export-a-verified-result),
+`formalizations/proposition-1/` in this example.
+
+| What your coauthor wants to do | How to do it |
+| --- | --- |
+| Read the report | Open `REPORT.html` offline in a browser. |
+| Rebuild the Lean proofs | With [elan](https://lean-lang.org/install/manual/) installed, run `lake build` inside `lean/`. The first build may download Lean and its dependencies. |
+| Check the report, proofs and saved audit records together | [Verify an export with evidence](#verify-an-export-with-evidence). |
 
 Export uses the last verified version. To include later changes,
 [verify the edits](#verify-proof-edits) first.
 
 | Goal | Add to the export command |
 | --- | --- |
-| Replace the HTML report with `REPORT.md` | `--report-format md` |
+| Export statements and review findings as `REPORT.md`. The proofs stay in `lean/`. | `--report-format md` |
 | Include the proof plan and links between the source and Lean in `blueprint/` | `--include-blueprint` |
 | Include the blueprint, original input, approvals and verification records | `--include-evidence` |
 | Choose another parent folder for the export | `--output DIR` |
 
 **Sharing evidence also shares your original source.** Check `evidence/`
-before sending the export. For copies exported with `--include-evidence`,
-this command checks the report, evidence and Lean proofs in a temporary folder.
+before sending the export.
+
+You can refresh an unchanged export in place. If you edited the exported files
+or added other files, choose a new folder with `--output DIR`.
+
+### Verify an export with evidence
+
+For a copy exported with `--include-evidence`, run the commands below from
+the StatFormalizer repository. Verification uses a temporary folder and
+makes no model calls.
+
+Check `libraries` in `evidence/verification.json`. The first time you use
+those versions, [prepare the Lean environment](configuration.md#lean-dependencies)
+even if you already ran `lake build` in the export. StatFormalizer uses
+its own cache.
+
+| Recorded libraries | Run once |
+| --- | --- |
+| [Default StatLean revision](../configs/default.json) | `python3 -m workflow.cli init` |
+| Another StatLean revision | `python3 -m workflow.cli init --statlean COMMIT` with the full `libraries.statlean` hash |
+| Mathlib alone | `python3 -m workflow.cli init --no-statlean` with `mathlib_only` set to the recorded `lean_toolchain` and `mathlib` versions |
+
+Verify the copy using the path to the folder you received.
 
 ```sh
 python3 -m workflow.cli verify formalizations/proposition-1
 ```
 
-You can refresh an unchanged export in place. If you edited the exported files
-or added other files, choose a new folder with `--output DIR`.
-
 ## Render a saved report
 
-`report` recreates the report from saved results without rerunning Lean.
+`report` recreates a delivered or partial report without rerunning Lean.
 Use it to restore `REPORT.html` or add a Markdown copy to the run folder.
 
 ```sh

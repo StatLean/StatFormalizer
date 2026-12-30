@@ -1,4 +1,4 @@
-/- Read one declaration name per line from WF_TARGETS and write JSON lines to WF_OUT.
+/- Read one declaration name per line from WF_FACT_TARGETS and write JSON lines to WF_OUT.
    Each record includes the elaborated type, binder visibility and use, and axioms. -/
 open Lean Meta Elab
 
@@ -58,7 +58,10 @@ def checkNegation (n : Name) (ty : Expr) : M Json := do
   let neg := (n.toString ++ "_counterexample").toName
   let some (.thmInfo th) := (← getEnv).find? neg | return Json.null
   unless ← isOurs neg do return Json.null
-  unless ← isDefEq th.type (mkApp (mkConst ``Not) ty) do return Json.null
+  -- Only the witness's universe parameters are flexible. The target stays fixed.
+  let candidate ← inferType (← mkConstWithFreshMVarLevels neg)
+  unless ← isDefEq candidate (mkApp (mkConst ``Not) ty) do return Json.null
+  if (← instantiateMVars candidate).hasLevelMVar then return Json.null
   let used ← collectAxioms neg
   let rng ← findDeclarationRanges? neg
   let doc ← try findDocString? (← getEnv) neg catch _ => pure none
@@ -111,7 +114,7 @@ def wfOne (n : Name) : M Json := do
         | _ => pure ""))]
 
 def wfMain : M Unit := do
-  let some tpath ← IO.getEnv "WF_TARGETS" | throwError "WF_TARGETS unset"
+  let some tpath ← IO.getEnv "WF_FACT_TARGETS" | throwError "WF_FACT_TARGETS unset"
   let some out ← IO.getEnv "WF_OUT" | throwError "WF_OUT unset"
   let lines ← IO.FS.lines tpath
   let h ← IO.FS.Handle.mk out .write

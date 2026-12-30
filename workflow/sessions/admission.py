@@ -76,21 +76,22 @@ class Admission:
             return 'sampling', info
         return 'ready', info
 
-    def decide(self, sessions, running, now, log):
+    def decide(self, sessions, running, now, log, *, checking=False):
         """Return start, wait or return. Only idle queues have a timeout."""
-        if running:
+        idle = not running and not checking
+        if not idle:
             self.waiting_since = None
         if now < self.next_sample:
             return 'wait'
         self.next_sample = now + self.policy['sample_s']
         reason, info = self._check(sessions, now)
         if reason != self.reason or reason == 'ready':
-            log.emit('worker_capacity', reason=reason, running=running, **info)
+            log.emit('worker_capacity', reason=reason, running=running, checking=checking, **info)
         self.reason = reason
         if reason == 'ready':
             self.waiting_since = None
             return 'start'
-        if not running and reason != 'sampling':
+        if idle and reason != 'sampling':
             if self.waiting_since is None:
                 self.waiting_since = now
             elif now - self.waiting_since >= self.policy['return_s']:

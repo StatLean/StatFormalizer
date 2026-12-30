@@ -127,8 +127,8 @@ def fresh_name(runs, label):
 
 def run_one(cfg, a) -> int:
     if a.id is None:
-        if a.cmd == 'resume':
-            label = Path(a.run_dir).name
+        if a.cmd in ('resume', 'revise'):
+            label = Path(a.run_dir).name + ('-revised' if a.cmd == 'revise' else '')
         elif a.source:
             label = a.target[0] if len(a.target) == 1 else Path(a.source).stem
         else:
@@ -149,15 +149,19 @@ def run_one(cfg, a) -> int:
     Path(cfg['scratch_root']).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cfg['scratch_root'], prefix='run-') as scratch:
         if a.source:
-            a.task = snapshot.prepare_task(Path(scratch) / 'input', a.source, a.target)
+            a.task = snapshot.prepare_task(Path(scratch) / 'input', a.source, a.target, pdf=a.pdf)
         elif not Path(a.task, 'targets.json').is_file():
             raise ValueError(f'Missing targets.json in {a.task}')
         environment.ensure_project(cfg)
         ep = make_episode(dict(cfg, scratch_root=scratch), a.task, a.id)
         ep.accept_cfg = cfg if a.accept else None
         ep.resume_options = dict(config.resume_settings(cfg), accept=a.accept)
-        if a.cmd == 'resume':
+        if a.cmd in ('resume', 'revise'):
             ep.resume_from = Path(a.run_dir).resolve()
+            if a.cmd == 'revise':
+                ep.revise_feedback = a.feedback
+            else:
+                ep.proof_guidance = a.feedback
         snapshot.preview(ep.task_dir)
         print(f'Run: {ep.root}', flush=True)
         estimate = cfg['scheduling']['cold_start_mib'] + cfg['scheduling']['worker_mib']
@@ -325,10 +329,16 @@ def main(argv=None) -> int:
         source = p.add_mutually_exclusive_group(required=True)
         source.add_argument('--task', help='prepared task directory')
         source.add_argument('--source', help='local PDF, text, Markdown or TeX file')
+        p.add_argument('--pdf', help='rendered PDF to check against a TeX source')
         p.add_argument('--target', action='append', help='result label or description, repeat for several results')
     resume = sub.add_parser('resume', parents=[common], help='continue a checkpoint in a new run')
-    resume.add_argument('run_dir', metavar='NAME_OR_PATH')
-    for cmd in (p, resume):
+    revise = sub.add_parser('revise', parents=[common], help='reopen a checkpoint for a fresh source audit')
+    for cmd in (resume, revise):
+        cmd.add_argument('run_dir', metavar='NAME_OR_PATH')
+    resume.add_argument('--feedback', action='append', help='proof strategy suggestion, repeat as needed')
+    revise.add_argument('--feedback', action='append', required=True,
+                        help='question about the formalization, repeat once per issue')
+    for cmd in (p, resume, revise):
         cmd.add_argument('--id', help='fresh run name (generated if omitted)')
         cmd.add_argument('--accept', action='store_true', help='repeat Lean verification before recording the delivery')
     p = sub.add_parser('export', help='copy verified Lean projects and readers into formalizations/')
@@ -350,12 +360,16 @@ def main(argv=None) -> int:
     p.add_argument('--format', choices=report.FORMATS, default='html')
     p.add_argument('--template', metavar='FILE', help='custom HTML reader template')
     a = ap.parse_args(argv)
+    if a.cmd in ('resume', 'revise') and any(not s.strip() for s in a.feedback or ()):
+        ap.error('--feedback cannot be empty')
     if a.cmd in ('run', 'dry-run') and bool(a.source) != bool(a.target):
         ap.error('use --source with one or more --target arguments, or --task alone')
+    if a.cmd in ('run', 'dry-run') and a.pdf and not a.source:
+        ap.error('use --pdf with --source FILE.tex')
     try:
         if a.cmd == 'export':
             return export_saved(a)
-        if a.cmd in ('verify', 'resume', 'report'):
+        if a.cmd in ('verify', 'resume', 'revise', 'report'):
             runs = config.load_config(getattr(a, 'config', None) or config.DEFAULT_CONFIG)['runs_root']
             root = resolve_run(runs, a.run_dir)
             if a.cmd == 'report':
@@ -363,7 +377,7 @@ def main(argv=None) -> int:
                 return 0
             a.run_dir = str(root)
             portable = a.cmd == 'verify' and (root / 'lean').is_dir() and not (root / 'result.json').exists()
-            record = 'resume.json' if a.cmd == 'resume' else 'result.json'
+            record = 'resume.json' if a.cmd in ('resume', 'revise') else 'result.json'
             if portable:
                 record = 'evidence/verification.json'
                 if not (root / record).is_file():
@@ -383,7 +397,7 @@ def main(argv=None) -> int:
                     return 0 if summary['mechanical_pass'] else 1
                 return verify_saved(cfg, root, state)
             if a.statlean and a.statlean != pin:
-                raise ValueError('resume uses the original StatLean revision.')
+                raise ValueError(f'{a.cmd} uses the original StatLean revision.')
             saved = state.get('options', {})
             a.accept = a.accept or saved.get('accept', False)
             a.statlean, a.task, a.source = pin, str(root / 'input'), None
@@ -401,7 +415,7 @@ def main(argv=None) -> int:
             return 0
         if a.cmd == 'dry-run' and a.source:
             with tempfile.TemporaryDirectory() as d:
-                a.task = snapshot.prepare_task(d, a.source, a.target)
+                a.task = snapshot.prepare_task(d, a.source, a.target, pdf=a.pdf)
                 return dry_run(cfg, a)
         return {'config': lambda: show(cfg), 'doctor': lambda: environment.doctor(cfg), 'dry-run': lambda: dry_run(cfg, a),
                 'run': lambda: run_one(cfg, a)}[a.cmd]()

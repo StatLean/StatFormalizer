@@ -130,7 +130,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <style>
 :root{
   --fg:#192f3c;--sub:#597078;--teal:#006c61;--edge:#dce5e4;--soft:#edf7f3;--hit:#c4e9dd;
-  --paper:#fafbf8;--warn:#fff3dd;--ochre:#90510b;--pad:clamp(20px,2.35vw,42px);--split:39%;
+  --paper:#fafbf8;--warn:#fff3dd;--ochre:#90510b;--pad:clamp(20px,2.35vw,42px);--split:42%;
   --mono:"SFMono-Regular",Consolas,"Liberation Mono","DejaVu Sans Mono",MathLetters,monospace;
   --serif:Georgia,"Times New Roman",MathLetters,serif;
 }
@@ -187,7 +187,8 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .scopeLinks{display:flex;flex-wrap:wrap;column-gap:6px;align-items:baseline}
 .scopeLinks .param{font-weight:600}
 .scopeOrigin{color:var(--ochre)}
-.formula{display:inline-block;max-width:100%;vertical-align:middle;overflow-x:auto;overflow-y:hidden;padding:.08em 0}
+.formula{display:inline-block;max-width:100%;vertical-align:middle;overflow-x:auto;overflow-y:hidden;padding:.06em .16em}
+.formula>.katex{white-space:normal}
 .formula.display{display:block;text-align:center;margin:.35em 0}
 .formula.numbered{display:flex;align-items:center;gap:.65em;margin:.55em 0;padding:.35em 0;text-align:left}
 .formula.numbered>.katex,.formula.numbered>.katex-display{min-width:0;flex:1;text-align:center;line-height:1.8}
@@ -207,7 +208,9 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .sourceLine{display:grid;grid-template-columns:minmax(2em,max-content) minmax(0,1fr);align-items:baseline;gap:10px;margin:2px -12px;padding:7px 12px 7px 7px;border-left:3px solid transparent}
 .partNo,.sourceLine>span:first-child{white-space:nowrap;overflow-wrap:normal;word-break:keep-all;font-weight:400;font-style:italic;color:var(--sub);text-align:center}
 .phrase,.lead,.clauseLink{color:inherit}
-.lead{text-decoration:underline dotted #a1b8b2}
+.lead,.clauseLink.precise{text-decoration:underline dotted #7da39e}
+.lead.trace .formula{border-bottom:1px dotted #7da39e}
+.lead.trace[aria-current] .formula{border-color:transparent}
 /* KaTeX overlays empty layout boxes on fractions. Keep the symbols clickable. */
 #passage .katex-html *{pointer-events:none}
 #passage .katex-html .quantSymbol,#passage .quantSymbol *{pointer-events:auto}
@@ -221,7 +224,10 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .partNo:hover{text-decoration:underline;text-decoration-thickness:1px}
 .sourceLine:not(.whole) .phrase[aria-current],.phrase[aria-current] .formula,.lead[aria-current]{background:var(--hit);box-decoration-break:clone;color:#0a473e}
 .lead[aria-current],.phrase[aria-current] .lead{text-decoration:none}
-.leanClause:hover:not(:has(a:hover)),.leanClause[aria-current]{background:var(--hit);box-decoration-break:clone}
+.leanClause:hover:not(:has(a:hover)),.leanClause[aria-current],.paired,.paired .formula{background:var(--hit);box-decoration-break:clone}
+.leanClause{cursor:pointer}
+#defpanel .leanClause{border-bottom:1px dotted var(--teal)}
+#defpanel .leanClause[aria-current]{color:#064f43}
 .leanClause:focus-visible{outline:2px solid var(--teal)}
 .bindingList{display:grid;align-content:start;gap:6px;margin-top:10px}
 .bindingList a{display:grid;grid-template-columns:minmax(4em,auto) 1fr;gap:14px;padding:8px 10px;border-radius:5px;background:var(--soft);color:inherit}
@@ -229,8 +235,6 @@ nav{background:var(--paper);border-right:1px solid var(--edge);padding:0 var(--p
 .bindingList code{color:var(--teal);font-weight:600}
 .bindingList small{display:block;color:var(--sub);margin-bottom:3px}
 .guide{font-size:13px;line-height:1.55;color:var(--sub);margin:20px 0}
-#coverage{border-top:1px solid var(--edge);padding-top:16px;font-size:13px;color:var(--teal)}
-#coverage span::before{content:"·";margin:0 9px}
 #notice{font-size:13px;color:var(--sub);margin:10px 0}
 .missing,.alert,.unused,.notice{color:var(--ochre);background:var(--warn)}
 .alert{padding:9px 11px;margin-top:9px;border-left:3px solid #cb812c}
@@ -337,6 +341,23 @@ aside.large{height:min(var(--panel-max),max(54dvh,calc(var(--panel-height,0px) +
 dialog{border:1px solid var(--edge);border-radius:12px;width:min(92vw,570px);color:var(--fg);padding:25px}
 dialog p{margin:16px 0}
 dialog::backdrop{background:#17292e50}
+#revisions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px var(--pad);background:var(--paper);border-top:1px solid var(--edge);font-size:13px}
+#revisions.pending{color:var(--ochre);background:var(--warn)}
+#revisions button,.revisionLink{font-size:13px;font-weight:600;color:var(--teal)}
+#revisions button:hover,.revisionLink:hover{text-decoration:underline}
+#compare{margin-left:auto}
+#changesDialog{width:min(94vw,1000px);max-height:90dvh}
+#changesDialog h3,.finding h3{font-size:15px;margin:14px 0 7px}
+#changesDialog section,.finding{border-top:1px solid var(--edge);margin:12px 0}
+#changesDialog p,.finding p{font-size:14px;margin:8px 0}
+.versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.versions>div{border-radius:7px;padding:12px 14px;background:#fbf5ec;color:#845317}
+.versions>div+div{background:var(--soft);color:var(--teal)}
+.versions pre{margin-top:6px;font-size:13px;color:var(--fg)}
+.versions mark{background:#ffddb7;color:inherit}
+.versions>div+div mark{background:#bfe7d9}
+.revisionLink{margin:3px 12px 3px 0;text-align:left}
+@media(max-width:700px){.versions{grid-template-columns:minmax(0,1fr)}#revisions{gap:6px 10px}}
 @media(min-width:1101px) and (max-height:970px){
  #listing{--base:clamp(14px,1.025vw,15px)}
  .group+.group{margin-top:.68em}
@@ -344,7 +365,6 @@ dialog::backdrop{background:#17292e50}
 }
 @media(min-width:821px){
  main:has(aside:not([hidden])) .guide{display:none}
- main:has(aside:not([hidden])) #coverage{margin-top:19px;padding-top:10px}
  .sourceLine{padding-block:5px}
 }
 @media(max-width:1100px){
@@ -500,6 +520,13 @@ body.resizing,body.resizing *{user-select:none!important;cursor:var(--drag-curso
 #results a:hover,#results a:focus-visible{background:var(--soft)}
 .module{margin:6px 0 2px;padding-left:var(--gutter);font:inherit;color:var(--sub)}
 .sourceLine.unnumbered{display:block;padding-left:12px}
+.sourceLine.unnumbered:has(.formula.display)>div{text-wrap:balance}
+.sourceLine .formula{text-wrap:wrap}
+.traceHeading{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px}
+.traceHeading small{margin-left:auto}
+@media(min-width:821px){
+ aside:has(.traceHeading ~ .traceHeading){--panel-default:clamp(250px,34dvh,380px)}
+}
 .partNo.long{max-width:9em;white-space:normal;overflow-wrap:anywhere}
 .scope{margin:12px 0;padding:10px 14px;border-left:3px solid #c28b41;background:#fff8ed;font-size:14px}
 .scope strong{font-size:13px;color:#794611}
@@ -573,6 +600,11 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
     </section>
   </div>
   <button id="review" aria-haspopup="dialog"><span class="dot"></span><span id="verdict"></span></button>
+</div>
+<div id="revisions" hidden>
+  <select id="version" aria-label="Report version" hidden></select>
+  <span id="phase"></span>
+  <button id="compare" aria-haspopup="dialog" hidden>View changes</button>
 </div></header>
 <main>
   <nav id="source" aria-label="Source statement">
@@ -588,7 +620,6 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
     <p id="notice" hidden></p>
     <div id="passage" lang="en"></div>
     <p class="guide"></p>
-    <p id="coverage"></p>
     <div id="unlinked"></div>
   </nav>
   <div class="divider" id="paneDivider" role="separator" tabindex="0" aria-controls="source" aria-label="Source pane size" aria-orientation="vertical"></div>
@@ -650,18 +681,28 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
   <div class="row"><h2 id="about">Review details</h2><form method="dialog"><button class="smallBtn">Close</button></form></div>
   <div id="record"></div>
 </dialog>
+<dialog id="changesDialog" aria-labelledby="changesTitle">
+  <div class="row"><h2 id="changesTitle">Changes since initial approval</h2><form method="dialog"><button class="smallBtn">Close</button></form></div>
+  <div id="changesBody"></div>
+</dialog>
 <noscript>Enable JavaScript to use this offline reader or export the Markdown report.</noscript>
 <script type="application/json" id="data">{"schema": 1, "task": "source", "status": "Lean verification passed · Auditor PASS · Approved statements unchanged", "hash": "724342a8290b4d48ce639e68541cbf1028a1d30ddbe203c352b8d1179ee99abe", "checks": {"stage": "final", "passed": true, "sorry_warnings": 0, "unused_hypotheses": 0, "audit_stage": "statements", "fingerprint": "dca4fc343dcf1b5521301fd99f03f363d1e9ce5c0c2c8b2cace9ec71bae3121b"}, "targets": [{"id": "T1", "book": "Proposition 1, Prior-averaged coverage of a Bayesian credible set (Task/source/book.txt, lines 3–21)", "lead": "Let \\(\\Theta\\) be a nonempty standard Borel space and \\(\\mathcal X\\) a measurable space. Consider a Bayesian experiment with probability prior \\(\\pi\\) on \\(\\Theta\\) and a Markov sampling kernel \\(K\\) from \\(\\Theta\\) to \\(\\mathcal X\\). Write \\(P\\) for the joint law of \\((\\theta,X)\\), \\(m\\) for the prior predictive law of \\(X\\), and \\(\\Pi_x\\) for the posterior distribution of \\(\\theta\\) given \\(X=x\\). Fix \\(\\gamma \\in [0,1]\\). Suppose the family of sets \\(C(x)\\subseteq\\Theta\\) has a measurable graph \\(G=\\{(\\theta,x)\\in\\Theta\\times\\mathcal X:\\theta\\in C(x)\\}\\). If \\(\\Pi_x(C(x))\\geq 1-\\gamma\\) for \\(m\\)-almost every \\(x\\), then", "parts": [{"label": "", "phrases": [{"text": "\\[P(G) \\geq 1-\\gamma .\\]", "decls": ["Formal.prior_averaged_coverage"]}, {"text": "The probability averages over the draw of \\(\\theta\\) from the prior and the draw of the data from the sampling kernel.", "decls": ["Formal.prior_averaged_coverage"]}, {"text": "No bound for each fixed parameter value is asserted.", "decls": ["Formal.prior_averaged_coverage"]}]}], "status": "verified"}], "libraries": {"lean_toolchain": "leanprover/lean4:v4.35.0", "mathlib": "56a005855ea17e0b0958f73ec801ae140b0a1679", "statlean": "9d93ce137e52679fd3fd715460ab189514825ac2"}, "auditor": "auditor-1", "verdict": "PASS", "items": [{"name": "Formal.prior_averaged_coverage", "role": "main", "kind": "theorem", "module": "Formal.Coverage", "line": 9, "end_line": 30, "type": "∀ {Θ : Type u_1} {𝓧 : Type u_2} [inst : MeasurableSpace Θ] [inst_1 : MeasurableSpace 𝓧] [inst_2 : StandardBorelSpace Θ]\n  [inst_3 : Nonempty Θ] (π : MeasureTheory.Measure Θ) [inst_4 : MeasureTheory.IsProbabilityMeasure π]\n  (K : ProbabilityTheory.Kernel Θ 𝓧) [inst_5 : ProbabilityTheory.IsMarkovKernel K],\n  ∀ γ ∈ Set.Icc 0 1,\n    ∀ (C : 𝓧 → Set Θ),\n      MeasurableSet (Formal.credibleGraph C) →\n        (∀ᵐ (x : 𝓧) ∂π.bind ⇑K, ((ProbabilityTheory.posterior K π) x).real (C x) ≥ 1 - γ) →\n          (π.compProd K).real (Formal.credibleGraph C) ≥ 1 - γ", "source": "/-- Proposition 1. Coverage is averaged over the prior and the sampling kernel. -/\ntheorem prior_averaged_coverage\n    {Θ 𝓧 : Type*} [MeasurableSpace Θ] [MeasurableSpace 𝓧]\n    [StandardBorelSpace Θ] [Nonempty Θ]\n    (π : Measure Θ) [IsProbabilityMeasure π] (K : Kernel Θ 𝓧) [IsMarkovKernel K]\n    (γ : ℝ) (hγ : γ ∈ Set.Icc (0 : ℝ) 1)\n    (C : 𝓧 → Set Θ) (hG : MeasurableSet (credibleGraph C))\n    (hpost : ∀ᵐ x ∂(K ∘ₘ π), ((K†π) x).real (C x) ≥ 1 - γ) :\n    (π ⊗ₘ K).real (credibleGraph C) ≥ 1 - γ := by\n  -- Convert the posterior bound to StatLean's nonnegative formulation.\n  have hlevel : ENNReal.ofReal (1 - γ) = 1 - ENNReal.ofReal γ := by\n    rw [ENNReal.ofReal_sub _ hγ.1, ENNReal.ofReal_one]\n  have hcred : StatLean.Bayesian.IsCredibleSet (K†π) (K ∘ₘ π) C (ENNReal.ofReal γ) := by\n    filter_upwards [hpost] with x hx\n    have h := ENNReal.ofReal_le_ofReal hx\n    rwa [hlevel, ofReal_measureReal] at h\n  have havg : ENNReal.ofReal (1 - γ) ≤ (π ⊗ₘ K) (credibleGraph C) := by\n    rw [hlevel, graph_probability_eq_lintegral π K C hG]\n    exact lintegral_ge_of_isCredibleSet hcred\n  -- Both sides are finite, and the threshold is nonnegative.\n  have hreal := ENNReal.toReal_mono (measure_ne_top _ _) havg\n  rwa [ENNReal.toReal_ofReal (sub_nonneg.mpr hγ.2)] at hreal", "uses_sorry": false, "review": {"verdict": "ok", "classification": "Source", "book_ref": "Task/source/book.txt, lines 3–7 and 9–21, Proposition 1 and its standing conventions", "book_text": "Let $\\Theta$ be a nonempty standard Borel space and $\\mathcal X$ a measurable\nspace. Consider a Bayesian experiment with probability prior $\\pi$ on\n$\\Theta$ and a Markov sampling kernel $K$ from $\\Theta$ to $\\mathcal X$.\nWrite $P$ for the joint law of $(\\theta,X)$, $m$ for the prior predictive\nlaw of $X$, and $\\Pi_x$ for the posterior distribution of $\\theta$ given $X=x$.\n\n## Proposition 1\n\nFix $\\gamma \\in [0,1]$. Suppose the family of sets $C(x)\\subseteq\\Theta$\nhas a measurable graph\n$G=\\{(\\theta,x)\\in\\Theta\\times\\mathcal X:\\theta\\in C(x)\\}$.\nIf $\\Pi_x(C(x))\\geq 1-\\gamma$ for $m$-almost every $x$, then\n$$\nP(G) \\geq 1-\\gamma .\n$$\n\nThe probability averages over the draw of $\\theta$ from the prior and the\ndraw of the data from the sampling kernel. No bound for each fixed parameter\nvalue is asserted."}, "target": "T1", "book": "Proposition 1, Prior-averaged coverage of a Bayesian credible set (Task/source/book.txt, lines 3–21)", "clauses": [{"clause": "\\[P(G) \\geq 1-\\gamma .\\]", "classification": "Source", "evidence": "Proposition 1 measures the graph under the joint law \\(P(d\\theta,dx)=\\pi(d\\theta)K(\\theta,dx)\\). Lean's composition-product of the prior and sampling kernel is this law on \\(\\Theta\\times\\mathcal X\\). Its real-valued mass on the graph is finite and is compared with the real number \\(1-\\gamma\\)."}, {"clause": "The probability averages over the draw of \\(\\theta\\) from the prior and the draw of the data from the sampling kernel.", "classification": "Source", "evidence": "The definition of the composition-product evaluates \\(P(G)\\) by first drawing \\(\\theta\\) from \\(\\pi\\) and then \\(x\\) from \\(K(\\theta,\\cdot)\\), as specified after Proposition 1."}, {"clause": "No bound for each fixed parameter value is asserted.", "classification": "Source", "evidence": "Proposition 1 has only a joint probability conclusion. The parameter is integrated out, so the inequality has no free or universally quantified individual \\(\\theta\\)."}], "signature": "theorem prior_averaged_coverage\n    {Θ 𝓧 : Type*} [MeasurableSpace Θ] [MeasurableSpace 𝓧]\n    [StandardBorelSpace Θ] [Nonempty Θ]\n    (π : Measure Θ) [IsProbabilityMeasure π] (K : Kernel Θ 𝓧) [IsMarkovKernel K]\n    (γ : ℝ) (hγ : γ ∈ Set.Icc (0 : ℝ) 1)\n    (C : 𝓧 → Set Θ) (hG : MeasurableSet (credibleGraph C))\n    (hpost : ∀ᵐ x ∂(K ∘ₘ π), ((K†π) x).real (C x) ≥ 1 - γ) :\n    (π ⊗ₘ K).real (credibleGraph C) ≥ 1 - γ", "lean_signature": "Formal.prior_averaged_coverage.{u_1, u_2} {Θ : Type u_1} {𝓧 : Type u_2}\n  [MeasurableSpace Θ] [MeasurableSpace 𝓧] [StandardBorelSpace Θ] [Nonempty Θ]\n  (π : MeasureTheory.Measure Θ) [MeasureTheory.IsProbabilityMeasure π]\n  (K : ProbabilityTheory.Kernel Θ 𝓧) [ProbabilityTheory.IsMarkovKernel K] (γ : ℝ)\n  (hγ : γ ∈ Set.Icc 0 1) (C : 𝓧 → Set Θ)\n  (hG : MeasurableSet (Formal.credibleGraph C))\n  (hpost :\n    ∀ᵐ (x : 𝓧) ∂π.bind ⇑K,\n      ((ProbabilityTheory.posterior K π) x).real (C x) ≥ 1 - γ) :\n  (π.compProd K).real (Formal.credibleGraph C) ≥ 1 - γ", "binders": [{"binder": 1, "effectively_used": true, "is_prop": false, "name": "Θ", "statement_depends": true, "type": "Type u_1", "used_in_proof": true, "visibility": "implicit", "classification": "Encoding", "evidence": "The opening convention introduces the parameter space \\(\\Theta\\). This type supplies its underlying set.", "phrase": "\\(\\Theta\\) be a nonempty standard Borel space"}, {"binder": 2, "effectively_used": true, "is_prop": false, "name": "𝓧", "statement_depends": true, "type": "Type u_2", "used_in_proof": true, "visibility": "implicit", "classification": "Encoding", "evidence": "The opening convention introduces the sample space \\(\\mathcal X\\). Its underlying set may be of any size.", "phrase": "\\(\\mathcal X\\) a measurable space"}, {"binder": 3, "effectively_used": true, "is_prop": false, "name": "inst._@.Formal.Coverage.1488898511._hygCtx._hyg.4", "statement_depends": true, "type": "MeasurableSpace Θ", "used_in_proof": true, "visibility": "instance_implicit", "classification": "Encoding", "evidence": "A standard Borel space carries a sigma algebra. This supplies the measurable structure on \\(\\Theta\\) used by the prior, kernel and graph.", "phrase": "\\(\\Theta\\) be a nonempty standard Borel space"}, {"binder": 4, "effectively_used": true, "is_prop": false, "name": "inst._@.Formal.Coverage.1488898511._hygCtx._hyg.7", "statement_depends": true, "type": "MeasurableSpace 𝓧", "used_in_proof": true, "visibility": "instance_implicit", "classification": "Source", "evidence": "The opening convention requires a sigma algebra on \\(\\mathcal X\\). No standard Borel condition is imposed on it.", "phrase": "\\(\\mathcal X\\) a measurable space"}, {"binder": 5, "effectively_used": true, "is_prop": true, "name": "inst._@.Formal.Coverage.1488898511._hygCtx._hyg.10", "statement_depends": true, "type": "StandardBorelSpace Θ", "used_in_proof": true, "visibility": "instance_implicit", "classification": "Source", "evidence": "The opening convention explicitly requires \\(\\Theta\\) to be standard Borel. This permits disintegration with \\(\\theta\\) as the conditioned variable.", "phrase": "\\(\\Theta\\) be a nonempty standard Borel space"}, {"binder": 6, "effectively_used": true, "is_prop": true, "name": "inst._@.Formal.Coverage.1488898511._hygCtx._hyg.13", "statement_depends": true, "type": "Nonempty Θ", "used_in_proof": true, "visibility": "instance_implicit", "classification": "Source", "evidence": "The opening convention explicitly states that \\(\\Theta\\) is nonempty.", "phrase": "\\(\\Theta\\) be a nonempty standard Borel space"}, {"binder": 7, "effectively_used": true, "is_prop": false, "name": "π", "statement_depends": true, "type": "MeasureTheory.Measure Θ", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "The prior \\(\\pi\\) in the experiment is a measure on the stated parameter space.", "phrase": "probability prior \\(\\pi\\) on \\(\\Theta\\)"}, {"binder": 8, "effectively_used": true, "is_prop": true, "name": "inst._@.Formal.Coverage.1488898511._hygCtx._hyg.18", "statement_depends": true, "type": "MeasureTheory.IsProbabilityMeasure π", "used_in_proof": true, "visibility": "instance_implicit", "classification": "Source", "evidence": "The probability requirement on \\(\\pi\\) gives \\(\\pi(\\Theta)=1\\).", "phrase": "probability prior \\(\\pi\\) on \\(\\Theta\\)"}, {"binder": 9, "effectively_used": true, "is_prop": false, "name": "K", "statement_depends": true, "type": "ProbabilityTheory.Kernel Θ 𝓧", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "The experiment uses a sampling kernel \\(K\\) assigning to each \\(\\theta\\) a measure on \\(\\mathcal X\\), measurably in \\(\\theta\\).", "phrase": "Markov sampling kernel \\(K\\) from \\(\\Theta\\) to \\(\\mathcal X\\)"}, {"binder": 10, "effectively_used": true, "is_prop": true, "name": "inst._@.Formal.Coverage.1488898511._hygCtx._hyg.24", "statement_depends": true, "type": "ProbabilityTheory.IsMarkovKernel K", "used_in_proof": true, "visibility": "instance_implicit", "classification": "Source", "evidence": "The Markov condition in the experiment makes \\(K(\\theta,\\cdot)\\) a probability measure for every \\(\\theta\\).", "phrase": "Markov sampling kernel \\(K\\) from \\(\\Theta\\) to \\(\\mathcal X\\)"}, {"binder": 11, "effectively_used": true, "is_prop": false, "name": "γ", "statement_depends": true, "type": "ℝ", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "The level in Proposition 1 is a real number \\(\\gamma\\) with its range specified by the following binder.", "phrase": "\\(\\gamma \\in [0,1]\\)"}, {"binder": 12, "effectively_used": true, "is_prop": true, "name": "hγ", "statement_depends": false, "type": "γ ∈ Set.Icc 0 1", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "Membership in the closed interval means precisely \\(0\\leq\\gamma\\leq1\\), retaining both endpoints from Proposition 1.", "phrase": "\\(\\gamma \\in [0,1]\\)"}, {"binder": 13, "effectively_used": true, "is_prop": false, "name": "C", "statement_depends": true, "type": "𝓧 → Set Θ", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "Proposition 1 allows an arbitrary assignment \\(x\\mapsto C(x)\\) of subsets of \\(\\Theta\\). Its only measurability condition is on the graph.", "phrase": "the family of sets \\(C(x)\\subseteq\\Theta\\)"}, {"binder": 14, "effectively_used": true, "is_prop": true, "name": "hG", "statement_depends": false, "type": "MeasurableSet (Formal.credibleGraph C)", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "The event defined by Formal.credibleGraph is exactly \\(\\theta\\in C(x)\\) for a pair \\((\\theta,x)\\). Proposition 1 requires this set to belong to the product sigma algebra. Its sections \\(C(x)\\) are therefore measurable.", "phrase": "a measurable graph \\(G=\\{(\\theta,x)\\in\\Theta\\times\\mathcal X:\\theta\\in C(x)\\}\\)"}, {"binder": 15, "effectively_used": true, "is_prop": true, "name": "hpost", "statement_depends": false, "type": "∀ᵐ (x : 𝓧) ∂π.bind ⇑K, ((ProbabilityTheory.posterior K π) x).real (C x) ≥ 1 - γ", "used_in_proof": true, "visibility": "explicit", "classification": "Source", "evidence": "In Proposition 1, \\(m\\) is the prior pushed through \\(K\\), the data marginal of \\(P\\). The posterior kernel is the conditional law of the second coordinate under the swapped law of \\((X,\\theta)\\). Disintegration determines it up to \\(m\\)-null sets, so the choice of version does not affect the stated almost-everywhere inequality. Its real mass on \\(C(x)\\) is the posterior probability.", "phrase": "\\(\\Pi_x(C(x))\\geq 1-\\gamma\\) for \\(m\\)-almost every \\(x\\)"}], "conclusion": "(π.compProd K).real (Formal.credibleGraph C) ≥ 1 - γ", "full_type": "∀ {Θ : Type u_1} {𝓧 : Type u_2} [inst : MeasurableSpace.{u_1} Θ] [inst_1 : MeasurableSpace.{u_2} 𝓧]\n  [inst_2 : @StandardBorelSpace.{u_1} Θ inst] [inst_3 : Nonempty.{u_1 + 1} Θ] (π : @MeasureTheory.Measure.{u_1} Θ inst)\n  [inst_4 : @MeasureTheory.IsProbabilityMeasure.{u_1} Θ inst π]\n  (K : @ProbabilityTheory.Kernel.{u_1, u_2} Θ 𝓧 inst inst_1)\n  [inst_5 : @ProbabilityTheory.IsMarkovKernel.{u_1, u_2} Θ 𝓧 inst inst_1 K] (γ : Real)\n  (hγ :\n    @Membership.mem.{0, 0} Real (Set.{0} Real) (@Set.instMembership.{0} Real)\n      (@Set.Icc.{0} Real Real.instPreorder (@OfNat.ofNat.{0} Real (nat_lit 0) (@Zero.toOfNat0.{0} Real Real.instZero))\n        (@OfNat.ofNat.{0} Real (nat_lit 1) (@One.toOfNat1.{0} Real Real.instOne)))\n      γ)\n  (C : 𝓧 → Set.{u_1} Θ)\n  (hG :\n    @MeasurableSet.{max u_2 u_1} (Prod.{u_1, u_2} Θ 𝓧) (@Prod.instMeasurableSpace.{u_1, u_2} Θ 𝓧 inst inst_1)\n      (@Formal.credibleGraph.{u_1, u_2} Θ 𝓧 C))\n  (hpost :\n    @Filter.Eventually.{u_2} 𝓧\n      (fun (x : 𝓧) =>\n        @GE.ge.{0} Real Real.instLE\n          (@MeasureTheory.Measure.real.{u_1} Θ inst\n            (@DFunLike.coe.{max (u_1 + 1) (u_2 + 1), u_2 + 1, u_1 + 1}\n              (@ProbabilityTheory.Kernel.{u_2, u_1} 𝓧 Θ inst_1 inst) 𝓧\n              (fun (x : 𝓧) => @MeasureTheory.Measure.{u_1} Θ inst)\n              (@ProbabilityTheory.Kernel.instFunLike.{u_2, u_1} 𝓧 Θ inst_1 inst)\n              (@ProbabilityTheory.posterior.{u_1, u_2} Θ 𝓧 inst inst_1 inst_2 inst_3 K π\n                (@MeasureTheory.IsZeroOrProbabilityMeasure.toIsFiniteMeasure.{u_1} Θ inst π\n                  (@MeasureTheory.instIsZeroOrProbabilityMeasureOfIsProbabilityMeasure.{u_1} Θ inst π inst_4))\n                (@ProbabilityTheory.IsZeroOrMarkovKernel.isFiniteKernel.{u_1, u_2} Θ 𝓧 inst inst_1 K\n                  (@ProbabilityTheory.IsMarkovKernel.IsZeroOrMarkovKernel.{u_1, u_2} Θ 𝓧 inst inst_1 K inst_5)))\n              x)\n            (C x))\n          (@HSub.hSub.{0, 0, 0} Real Real Real (@instHSub.{0} Real Real.instSub)\n            (@OfNat.ofNat.{0} Real (nat_lit 1) (@One.toOfNat1.{0} Real Real.instOne)) γ))\n      (@MeasureTheory.ae.{u_2, u_2} 𝓧 (@MeasureTheory.Measure.{u_2} 𝓧 inst_1)\n        (@MeasureTheory.Measure.instFunLike.{u_2} 𝓧 inst_1)\n        (@MeasureTheory.Measure.instOuterMeasureClass.{u_2} 𝓧 inst_1)\n        (@MeasureTheory.Measure.bind.{u_1, u_2} Θ 𝓧 inst inst_1 π\n          (@DFunLike.coe.{max (u_1 + 1) (u_2 + 1), u_1 + 1, u_2 + 1}\n            (@ProbabilityTheory.Kernel.{u_1, u_2} Θ 𝓧 inst inst_1) Θ\n            (fun (x : Θ) => @MeasureTheory.Measure.{u_2} 𝓧 inst_1)\n            (@ProbabilityTheory.Kernel.instFunLike.{u_1, u_2} Θ 𝓧 inst inst_1) K)))),\n  @GE.ge.{0} Real Real.instLE\n    (@MeasureTheory.Measure.real.{max u_1 u_2} (Prod.{u_1, u_2} Θ 𝓧)\n      (@Prod.instMeasurableSpace.{u_1, u_2} Θ 𝓧 inst inst_1)\n      (@MeasureTheory.Measure.compProd.{u_1, u_2} Θ 𝓧 inst inst_1 π K) (@Formal.credibleGraph.{u_1, u_2} Θ 𝓧 C))\n    (@HSub.hSub.{0, 0, 0} Real Real Real (@instHSub.{0} Real Real.instSub)\n      (@OfNat.ofNat.{0} Real (nat_lit 1) (@One.toOfNat1.{0} Real Real.instOne)) γ)", "axioms": ["propext", "Classical.choice", "Quot.sound"], "status": "verified"}, {"name": "Formal.credibleGraph", "role": "definition", "kind": "def", "module": "Formal.Basic", "line": 5, "end_line": 7, "type": "{Θ : Type u_1} → {𝓧 : Type u_2} → (𝓧 → Set Θ) → Set (Θ × 𝓧)", "source": "/-- The event that the reported set contains the parameter, in parameter-data order. -/\ndef credibleGraph {Θ 𝓧 : Type*} (C : 𝓧 → Set Θ) : Set (Θ × 𝓧) :=\n  {p | p.1 ∈ C p.2}", "uses_sorry": false, "review": {"verdict": "ok", "classification": "Source", "book_ref": "Task/source/book.txt, Proposition 1, lines 11–13", "book_text": "Fix $\\gamma \\in [0,1]$. Suppose the family of sets $C(x)\\subseteq\\Theta$\nhas a measurable graph\n$G=\\{(\\theta,x)\\in\\Theta\\times\\mathcal X:\\theta\\in C(x)\\}$."}}], "notes": [], "library": [{"name": "DFunLike.coe", "module": "Mathlib.Basic.FunLike.Basic", "kind": "def", "type": "{F : Sort u_1} → {α : outParam (Sort u_2)} → {β : outParam (α → Sort u_3)} → [self : DFunLike F α β] → F → (a : α) → β a", "line": 147, "end_line": 147, "doc": "The coercion from `F` to a function. ", "owners": ["Formal.prior_averaged_coverage"], "source": "coe"}, {"name": "ENNReal", "module": "Mathlib.Basic.ENNReal.Basic", "kind": "def", "type": "Type", "line": 102, "end_line": 104, "doc": "The extended nonnegative real numbers. This is usually denoted [0, ∞],\nand is relevant as the codomain of a measure. ", "owners": ["Formal.prior_averaged_coverage"], "source": "def ENNReal := WithTop ℝ≥0"}, {"name": "ENNReal.ofReal", "module": "Mathlib.Basic.ENNReal.Basic", "kind": "def", "type": "ℝ → ENNReal", "line": 232, "end_line": 233, "doc": "`ofReal x` returns `x` if it is nonnegative, `0` otherwise. ", "owners": ["Formal.prior_averaged_coverage"], "source": "protected def ofReal (r : Real) : ℝ≥0∞ := r.toNNReal"}, {"name": "ENNReal.ofReal_le_ofReal", "module": "Mathlib.Basic.ENNReal.Real", "kind": "theorem", "type": "∀ {p q : ℝ}, p ≤ q → ENNReal.ofReal p ≤ ENNReal.ofReal q", "line": 136, "end_line": 138, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "ENNReal.ofReal_le_ofReal {p q : ℝ} (h : p ≤ q) : ENNReal.ofReal p ≤ ENNReal.ofReal q"}, {"name": "ENNReal.ofReal_one", "module": "Mathlib.Basic.ENNReal.Basic", "kind": "theorem", "type": "ENNReal.ofReal 1 = 1", "line": 300, "end_line": 300, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "ENNReal.ofReal_one : ENNReal.ofReal 1 = 1"}, {"name": "ENNReal.ofReal_sub", "module": "Mathlib.Basic.ENNReal.Operations", "kind": "theorem", "type": "∀ (p : ℝ) {q : ℝ}, 0 ≤ q → ENNReal.ofReal (p - q) = ENNReal.ofReal p - ENNReal.ofReal q", "line": 443, "end_line": 448, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "ENNReal.ofReal_sub (p : ℝ) {q : ℝ} (hq : 0 ≤ q) :\n  ENNReal.ofReal (p - q) = ENNReal.ofReal p - ENNReal.ofReal q"}, {"name": "ENNReal.toReal", "module": "Mathlib.Basic.ENNReal.Basic", "kind": "def", "type": "ENNReal → ℝ", "line": 229, "end_line": 230, "doc": "`toReal x` returns `x` if it is real, `0` otherwise. ", "owners": ["Formal.prior_averaged_coverage"], "source": "protected def toReal (a : ℝ≥0∞) : Real := a.toNNReal"}, {"name": "ENNReal.toReal_mono", "module": "Mathlib.Basic.ENNReal.Real", "kind": "theorem", "type": "∀ {a b : ENNReal}, b ≠ ⊤ → a ≤ b → a.toReal ≤ b.toReal", "line": 66, "end_line": 68, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "ENNReal.toReal_mono {a b : ENNReal} (hb : b ≠ ⊤) (h : a ≤ b) : a.toReal ≤ b.toReal"}, {"name": "ENNReal.toReal_ofReal", "module": "Mathlib.Basic.ENNReal.Basic", "kind": "theorem", "type": "∀ {r : ℝ}, 0 ≤ r → (ENNReal.ofReal r).toReal = r", "line": 252, "end_line": 254, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "ENNReal.toReal_ofReal {r : ℝ} (h : 0 ≤ r) : (ENNReal.ofReal r).toReal = r"}, {"name": "Filter.Eventually", "module": "Mathlib.Order.Filter.Defs", "kind": "def", "type": "{α : Type u_1} → (α → Prop) → Filter α → Prop", "line": 278, "end_line": 281, "doc": "`f.Eventually p` or `∀ᶠ x in f, p x` mean that `{x | p x} ∈ f`. E.g., `∀ᶠ x in atTop, p x`\nmeans that `p` holds true for sufficiently large `x`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "protected def Eventually (p : α → Prop) (f : Filter α) : Prop :=\n  { x | p x } ∈ f"}, {"name": "Filter.mp_mem", "module": "Mathlib.Order.Filter.Defs", "kind": "theorem", "type": "∀ {α : Type u_1} {f : Filter α} {s t : Set α}, s ∈ f → {x | x ∈ s → x ∈ t} ∈ f → t ∈ f", "line": 119, "end_line": 120, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "Filter.mp_mem.{u_1} {α : Type u_1} {f : Filter α} {s t : Set α} (hs : s ∈ f)\n  (h : {x | x ∈ s → x ∈ t} ∈ f) : t ∈ f"}, {"name": "Filter.univ_mem'", "module": "Mathlib.Order.Filter.Defs", "kind": "theorem", "type": "∀ {α : Type u_1} {f : Filter α} {s : Set α}, (∀ (a : α), a ∈ s) → s ∈ f", "line": 113, "end_line": 114, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "Filter.univ_mem'.{u_1} {α : Type u_1} {f : Filter α} {s : Set α}\n  (h : ∀ (a : α), a ∈ s) : s ∈ f"}, {"name": "MeasurableSet", "module": "Mathlib.MeasureTheory.MeasurableSpace.Defs", "kind": "def", "type": "{α : Type u_1} → [MeasurableSpace α] → Set α → Prop", "line": 61, "end_line": 64, "doc": "`MeasurableSet s` means that `s` is measurable (in the ambient measure space on `α`) ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[wikidata Q3054889]\ndef MeasurableSet [MeasurableSpace α] (s : Set α) : Prop :=\n  ‹MeasurableSpace α›.MeasurableSet' s"}, {"name": "MeasurableSet.preimage", "module": "Mathlib.MeasureTheory.MeasurableSpace.Basic", "kind": "theorem", "type": "∀ {α : Type u_1} {β : Type u_2} {f : α → β} {m : MeasurableSpace α} {mβ : MeasurableSpace β} {t : Set β},\n  MeasurableSet t → Measurable f → MeasurableSet (f ⁻¹' t)", "line": 312, "end_line": 314, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasurableSet.preimage.{u_1, u_2} {α : Type u_1} {β : Type u_2} {f : α → β}\n  {m : MeasurableSpace α} {mβ : MeasurableSpace β} {t : Set β}\n  (ht : MeasurableSet t) (hf : Measurable f) : MeasurableSet (f ⁻¹' t)"}, {"name": "MeasurableSpace", "module": "Mathlib.MeasureTheory.MeasurableSpace.Defs", "kind": "inductive", "type": "Type u_6 → Type u_6", "line": 46, "end_line": 57, "doc": "A measurable space is a space equipped with a σ-algebra. ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[class, wikidata Q3058218] structure MeasurableSpace (α : Type*) where\n  /-- Predicate saying that a given set is measurable. Use `MeasurableSet` in the root namespace\n  instead. -/\n  MeasurableSet' : Set α → Prop\n  /-- The empty set is a measurable set. Use `MeasurableSet.empty` instead. -/\n  measurableSet_empty : MeasurableSet' ∅\n  /-- The complement of a measurable set is a measurable set. Use `MeasurableSet.compl` instead. -/\n  measurableSet_compl : ∀ s, MeasurableSet' s → MeasurableSet' sᶜ\n  /-- The union of a sequence of measurable sets is a measurable set. Use a more general\n  `MeasurableSet.iUnion` instead. -/\n  measurableSet_iUnion : ∀ f : ℕ → Set α, (∀ i, MeasurableSet' (f i)) → MeasurableSet' (⋃ i, f i)"}, {"name": "MeasureTheory.IsProbabilityMeasure", "module": "Mathlib.MeasureTheory.Measure.Typeclasses.Probability", "kind": "inductive", "type": "{α : Type u_1} → {m0 : MeasurableSpace α} → MeasureTheory.Measure α → Prop", "line": 63, "end_line": 65, "doc": "A measure `μ` is called a probability measure if `μ univ = 1`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "class IsProbabilityMeasure (μ : Measure α) : Prop where\n  measure_univ : μ univ = 1"}, {"name": "MeasureTheory.IsProbabilityMeasure.measure_univ", "module": "Mathlib.MeasureTheory.Measure.Typeclasses.Probability", "kind": "theorem", "type": "∀ {α : Type u_1} {m0 : MeasurableSpace α} {μ : MeasureTheory.Measure α} [self : MeasureTheory.IsProbabilityMeasure μ],\n  μ Set.univ = 1", "line": 65, "end_line": 65, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.IsProbabilityMeasure.measure_univ.{u_1} {α : Type u_1}\n  {m0 : MeasurableSpace α} {μ : MeasureTheory.Measure α}\n  [self : MeasureTheory.IsProbabilityMeasure μ] : μ Set.univ = 1"}, {"name": "MeasureTheory.Measure", "module": "Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "kind": "inductive", "type": "(α : Type u_5) → [MeasurableSpace α] → Type u_5", "line": 70, "end_line": 80, "doc": "A measure is defined to be an outer measure that is countably additive on\nmeasurable sets, with the additional assumption that the outer measure is the canonical\nextension of the restricted measure.\n\nThe measure of a set `s`, denoted `μ s`, is an extended nonnegative real. The real-valued version\nis written `μ.real s`.\n", "owners": ["Formal.prior_averaged_coverage"], "source": "structure Measure (α : Type*) [MeasurableSpace α] extends OuterMeasure α where\n  m_iUnion ⦃f : ℕ → Set α⦄ : (∀ i, MeasurableSet (f i)) → Pairwise (Disjoint on f) →\n    toOuterMeasure (⋃ i, f i) = ∑' i, toOuterMeasure (f i)\n  trim_le : toOuterMeasure.trim ≤ toOuterMeasure"}, {"name": "MeasureTheory.Measure.bind", "module": "Mathlib.MeasureTheory.Measure.GiryMonad", "kind": "def", "type": "{α : Type u_1} →\n  {β : Type u_2} →\n    {mα : MeasurableSpace α} →\n      {mβ : MeasurableSpace β} → MeasureTheory.Measure α → (α → MeasureTheory.Measure β) → MeasureTheory.Measure β", "line": 233, "end_line": 236, "doc": "Monadic bind on `Measure`, only works in the category of measurable spaces and measurable\nfunctions. When the function `f` is not measurable the result is not well defined. ", "owners": ["Formal.prior_averaged_coverage"], "source": "def bind (m : Measure α) (f : α → Measure β) : Measure β :=\n  join (map f m)"}, {"name": "MeasureTheory.Measure.compProd", "module": "Mathlib.Probability.Kernel.Composition.MeasureCompProd", "kind": "def", "type": "{α : Type u_1} →\n  {β : Type u_2} →\n    {mα : MeasurableSpace α} →\n      {mβ : MeasurableSpace β} → MeasureTheory.Measure α → ProbabilityTheory.Kernel α β → MeasureTheory.Measure (α × β)", "line": 40, "end_line": 43, "doc": "The composition-product of a measure and a kernel. ", "owners": ["Formal.prior_averaged_coverage"], "source": "noncomputable\ndef compProd (μ : Measure α) (κ : Kernel α β) : Measure (α × β) :=\n  (Kernel.const Unit μ ⊗ₖ Kernel.prodMkLeft Unit κ) ()"}, {"name": "MeasureTheory.Measure.compProd_apply", "module": "Mathlib.Probability.Kernel.Composition.MeasureCompProd", "kind": "theorem", "type": "∀ {α : Type u_1} {β : Type u_2} {mα : MeasurableSpace α} {mβ : MeasurableSpace β} {μ : MeasureTheory.Measure α}\n  {κ : ProbabilityTheory.Kernel α β} [MeasureTheory.SFinite μ] [ProbabilityTheory.IsSFiniteKernel κ] {s : Set (α × β)},\n  MeasurableSet s → (μ.compProd κ) s = ∫⁻ (a : α), (κ a) (Prod.mk a ⁻¹' s) ∂μ", "line": 60, "end_line": 62, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.Measure.compProd_apply.{u_1, u_2} {α : Type u_1} {β : Type u_2}\n  {mα : MeasurableSpace α} {mβ : MeasurableSpace β} {μ : MeasureTheory.Measure α}\n  {κ : ProbabilityTheory.Kernel α β} [MeasureTheory.SFinite μ]\n  [ProbabilityTheory.IsSFiniteKernel κ] {s : Set (α × β)} (hs : MeasurableSet s) :\n  (μ.compProd κ) s = ∫⁻ (a : α), (κ a) (Prod.mk a ⁻¹' s) ∂μ"}, {"name": "MeasureTheory.Measure.map", "module": "Mathlib.MeasureTheory.Measure.Map", "kind": "def", "type": "{α : Type u_4} →\n  {β : Type u_5} →\n    [inst : MeasurableSpace α] →\n      [inst_1 : MeasurableSpace β] → (α → β) → MeasureTheory.Measure α → MeasureTheory.Measure β", "line": 94, "end_line": 106, "doc": "The pushforward of a measure. If `f` is not an almost everywhere measurable function,\nwe define it to be `0` if `μ = 0`, and to be an arbitrary Dirac mass otherwise. That way\nwe always have `map f 0 = 0`, and the push-forward of a probability measure is always a\nprobability measure. ", "owners": ["Formal.prior_averaged_coverage"], "source": "noncomputable\nirreducible_def map [MeasurableSpace α] [MeasurableSpace β] (f : α → β) (μ : Measure α) :\n    Measure β :=\n  if hf : AEMeasurable f μ\n    then mapₗ (hf.mk f) μ\n    else if μ = 0 then 0\n    else\n      haveI : Nonempty β := by exact nonempty_of_not_aemeasurable hf\n      dirac Classical.ofNonempty"}, {"name": "MeasureTheory.Measure.map_apply", "module": "Mathlib.MeasureTheory.Measure.Map", "kind": "theorem", "type": "∀ {α : Type u_1} {β : Type u_2} {mα : MeasurableSpace α} {mβ : MeasurableSpace β} {μ : MeasureTheory.Measure α}\n  {f : α → β}, Measurable f → ∀ {s : Set β}, MeasurableSet s → (MeasureTheory.Measure.map f μ) s = μ (f ⁻¹' s)", "line": 169, "end_line": 172, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.Measure.map_apply.{u_1, u_2} {α : Type u_1} {β : Type u_2}\n  {mα : MeasurableSpace α} {mβ : MeasurableSpace β} {μ : MeasureTheory.Measure α}\n  {f : α → β} (hf : Measurable f) {s : Set β} (hs : MeasurableSet s) :\n  (MeasureTheory.Measure.map f μ) s = μ (f ⁻¹' s)"}, {"name": "MeasureTheory.Measure.real", "module": "Mathlib.MeasureTheory.Measure.MeasureSpaceDef", "kind": "def", "type": "{α : Type u_5} → {m : MeasurableSpace α} → MeasureTheory.Measure α → Set α → ℝ", "line": 100, "end_line": 103, "doc": "The real-valued version of a measure. Maps infinite measure sets to zero. Use as `μ.real s`.\nThe API is developed in `Mathlib/MeasureTheory/Measure/Real.lean`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "protected def Measure.real {α : Type*} {m : MeasurableSpace α} (μ : Measure α) (s : Set α) : ℝ :=\n  (μ s).toReal"}, {"name": "MeasureTheory.ae", "module": "Mathlib.MeasureTheory.OuterMeasure.AE", "kind": "def", "type": "{α : Type u_1} →\n  {F : Type u_3} → [inst : FunLike F (Set α) ENNReal] → [MeasureTheory.OuterMeasureClass F α] → F → Filter α", "line": 46, "end_line": 51, "doc": "The “almost everywhere” filter of co-null sets. ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[wikidata Q1139334]\ndef ae (μ : F) : Filter α :=\n  .ofCountableUnion (μ · = 0) (fun _S hSc ↦ (measure_sUnion_null_iff hSc).2) fun _t ht _s hs ↦\n    measure_mono_null hs ht\nderiving CountableInterFilter"}, {"name": "MeasureTheory.lintegral", "module": "Mathlib.MeasureTheory.Integral.Lebesgue.Basic", "kind": "def", "type": "{α : Type u_4} → {m : MeasurableSpace α} → MeasureTheory.Measure α → (α → ENNReal) → ENNReal", "line": 47, "end_line": 49, "doc": "The **lower Lebesgue integral** of a function `f` with respect to a measure `μ`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "noncomputable irreducible_def lintegral (μ : Measure α) (f : α → ℝ≥0∞) : ℝ≥0∞ :=\n  ⨆ (g : α →ₛ ℝ≥0∞) (_ : ⇑g ≤ f), g.lintegral μ"}, {"name": "MeasureTheory.lintegral_const", "module": "Mathlib.MeasureTheory.Integral.Lebesgue.Basic", "kind": "theorem", "type": "∀ {α : Type u_1} {m : MeasurableSpace α} {μ : MeasureTheory.Measure α} (c : ENNReal), ∫⁻ (x : α), c ∂μ = c * μ Set.univ", "line": 109, "end_line": 112, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.lintegral_const.{u_1} {α : Type u_1} {m : MeasurableSpace α}\n  {μ : MeasureTheory.Measure α} (c : ENNReal) : ∫⁻ (x : α), c ∂μ = c * μ Set.univ"}, {"name": "MeasureTheory.lintegral_mono_ae", "module": "Mathlib.MeasureTheory.Integral.Lebesgue.Basic", "kind": "theorem", "type": "∀ {α : Type u_1} {m : MeasurableSpace α} {μ : MeasureTheory.Measure α} {f g : α → ENNReal},\n  (∀ᵐ (a : α) ∂μ, f a ≤ g a) → ∫⁻ (a : α), f a ∂μ ≤ ∫⁻ (a : α), g a ∂μ", "line": 217, "end_line": 229, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.lintegral_mono_ae.{u_1} {α : Type u_1} {m : MeasurableSpace α}\n  {μ : MeasureTheory.Measure α} {f g : α → ENNReal} (h : ∀ᵐ (a : α) ∂μ, f a ≤ g a) :\n  ∫⁻ (a : α), f a ∂μ ≤ ∫⁻ (a : α), g a ∂μ"}, {"name": "MeasureTheory.measure_ne_top", "module": "Mathlib.MeasureTheory.Measure.Typeclasses.Finite", "kind": "theorem", "type": "∀ {α : Type u_1} {m0 : MeasurableSpace α} (μ : MeasureTheory.Measure α) [MeasureTheory.IsFiniteMeasure μ] (s : Set α),\n  μ s ≠ ⊤", "line": 54, "end_line": 56, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.measure_ne_top.{u_1} {α : Type u_1} {m0 : MeasurableSpace α}\n  (μ : MeasureTheory.Measure α) [MeasureTheory.IsFiniteMeasure μ] (s : Set α) :\n  μ s ≠ ⊤"}, {"name": "MeasureTheory.ofReal_measureReal", "module": "Mathlib.MeasureTheory.Measure.Real", "kind": "theorem", "type": "∀ {α : Type u_1} {x : MeasurableSpace α} {μ : MeasureTheory.Measure α} {s : Set α},\n  autoParam (μ s ≠ ⊤) MeasureTheory.ofReal_measureReal._auto_1 → ENNReal.ofReal (μ.real s) = μ s", "line": 64, "end_line": 66, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "MeasureTheory.ofReal_measureReal.{u_1} {α : Type u_1} {x✝ : MeasurableSpace α}\n  {μ : MeasureTheory.Measure α} {s : Set α} (h : μ s ≠ ⊤ := by finiteness) :\n  ENNReal.ofReal (μ.real s) = μ s"}, {"name": "ProbabilityTheory.IsMarkovKernel", "module": "Mathlib.Probability.Kernel.Defs", "kind": "inductive", "type": "{α : Type u_1} →\n  {β : Type u_2} → {mα : MeasurableSpace α} → {mβ : MeasurableSpace β} → ProbabilityTheory.Kernel α β → Prop", "line": 143, "end_line": 145, "doc": "A kernel is a Markov kernel if every measure in its image is a probability measure. ", "owners": ["Formal.prior_averaged_coverage"], "source": "class IsMarkovKernel (κ : Kernel α β) : Prop where\n  isProbabilityMeasure : ∀ a, IsProbabilityMeasure (κ a)"}, {"name": "ProbabilityTheory.Kernel", "module": "Mathlib.Probability.Kernel.Defs", "kind": "inductive", "type": "(α : Type u_1) → (β : Type u_2) → [MeasurableSpace α] → [MeasurableSpace β] → Type (max u_1 u_2)", "line": 51, "end_line": 64, "doc": "A kernel from a measurable space `α` to another measurable space `β` is a measurable function\n`κ : α → Measure β`. The measurable space structure on `MeasureTheory.Measure β` is given by\n`MeasureTheory.Measure.instMeasurableSpace`. A map `κ : α → MeasureTheory.Measure β` is measurable\niff `∀ s : Set β, MeasurableSet s → Measurable (fun a ↦ κ a s)`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "structure Kernel (α β : Type*) [MeasurableSpace α] [MeasurableSpace β] where\n  /-- The underlying function of a kernel.\n\n  Do not use this function directly. Instead use the coercion coming from the `DFunLike`\n  instance. -/\n  toFun : α → Measure β\n  /-- A kernel is a measurable map.\n\n  Do not use this lemma directly. Use `Kernel.measurable` instead. -/\n  measurable' : Measurable toFun"}, {"name": "ProbabilityTheory.compProd_posterior_eq_map_swap", "module": "Mathlib.Probability.Kernel.Posterior", "kind": "theorem", "type": "∀ {Ω : Type u_1} {𝓧 : Type u_2} {mΩ : MeasurableSpace Ω} {m𝓧 : MeasurableSpace 𝓧} {κ : ProbabilityTheory.Kernel Ω 𝓧}\n  {μ : MeasureTheory.Measure Ω} [inst : MeasureTheory.IsFiniteMeasure μ] [inst_1 : ProbabilityTheory.IsFiniteKernel κ]\n  [inst_2 : StandardBorelSpace Ω] [inst_3 : Nonempty Ω],\n  (μ.bind ⇑κ).compProd (ProbabilityTheory.posterior κ μ) = MeasureTheory.Measure.map Prod.swap (μ.compProd κ)", "line": 80, "end_line": 82, "doc": "The main property of the posterior. ", "owners": ["Formal.prior_averaged_coverage"], "signature": "ProbabilityTheory.compProd_posterior_eq_map_swap.{u_1, u_2} {Ω : Type u_1}\n  {𝓧 : Type u_2} {mΩ : MeasurableSpace Ω} {m𝓧 : MeasurableSpace 𝓧}\n  {κ : ProbabilityTheory.Kernel Ω 𝓧} {μ : MeasureTheory.Measure Ω}\n  [MeasureTheory.IsFiniteMeasure μ] [ProbabilityTheory.IsFiniteKernel κ]\n  [StandardBorelSpace Ω] [Nonempty Ω] :\n  (μ.bind ⇑κ).compProd (ProbabilityTheory.posterior κ μ) =\n    MeasureTheory.Measure.map Prod.swap (μ.compProd κ)"}, {"name": "ProbabilityTheory.posterior", "module": "Mathlib.Probability.Kernel.Posterior", "kind": "def", "type": "{Ω : Type u_1} →\n  {𝓧 : Type u_2} →\n    {mΩ : MeasurableSpace Ω} →\n      {m𝓧 : MeasurableSpace 𝓧} →\n        [StandardBorelSpace Ω] →\n          [Nonempty Ω] →\n            (κ : ProbabilityTheory.Kernel Ω 𝓧) →\n              (μ : MeasureTheory.Measure Ω) →\n                [MeasureTheory.IsFiniteMeasure μ] → [ProbabilityTheory.IsFiniteKernel κ] → ProbabilityTheory.Kernel 𝓧 Ω", "line": 68, "end_line": 72, "doc": "Posterior of the kernel `κ` with respect to the measure `μ`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "noncomputable\ndef posterior (κ : Kernel Ω 𝓧) (μ : Measure Ω) [IsFiniteMeasure μ] [IsFiniteKernel κ] :\n    Kernel 𝓧 Ω :=\n  ((μ ⊗ₘ κ).map Prod.swap).condKernel"}, {"name": "Real", "module": "Mathlib.Basic.Real.Basic", "kind": "inductive", "type": "Type", "line": 33, "end_line": 38, "doc": "The type `ℝ` of real numbers constructed as equivalence classes of Cauchy sequences of rational\nnumbers. ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[wikidata Q12916, wikidata Q2584477]\nstructure Real where ofCauchy ::\n  /-- The underlying Cauchy completion -/\n  cauchy : CauSeq.Completion.Cauchy (abs : ℚ → ℚ)"}, {"name": "Set", "module": "Mathlib.Data.Set.Defs", "kind": "def", "type": "Type u → Type u", "line": 42, "end_line": 49, "doc": "A set is a collection of elements of some type `α`.\n\nAlthough `Set` is defined as `α → Prop`, this is an implementation detail which should not be\nrelied on. Instead, `Set.ofPred` (also written `{x | p x}`) and membership of a set (`∈`) should be\nused to convert between sets and predicates.\n", "owners": ["Formal.credibleGraph", "Formal.prior_averaged_coverage"], "source": "@[use_set_notation_for_order]\ndef Set (α : Type u) := α → Prop"}, {"name": "Set.Icc", "module": "Mathlib.Order.Interval.Set.Defs", "kind": "def", "type": "{α : Type u_1} → [Preorder α] → α → α → Set α", "line": 75, "end_line": 77, "doc": "`Icc a b` is the left-closed right-closed interval $[a, b]$. ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[to_dual self (reorder := a b)]\ndef Icc (a b : α) := { x | a ≤ x ∧ x ≤ b }"}, {"name": "Set.ofPred", "module": "Mathlib.Data.Set.Defs", "kind": "def", "type": "{α : Type u} → (α → Prop) → Set α", "line": 63, "end_line": 66, "doc": "Turn a predicate `p : α → Prop` into a set, also written as `{x | p x}` ", "owners": ["Formal.credibleGraph", "Formal.prior_averaged_coverage"], "source": "@[implicit_reducible]\ndef Set.ofPred {α : Type u} (p : α → Prop) : Set α :=\n  p"}, {"name": "Set.preimage", "module": "Mathlib.Data.Set.Operations", "kind": "def", "type": "{α : Type u} → {β : Type v} → (α → β) → Set β → Set α", "line": 131, "end_line": 134, "doc": "The preimage of `s : Set β` by `f : α → β`, written `f ⁻¹' s`,\nis the set of `x : α` such that `f x ∈ s`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[implicit_reducible]\ndef preimage (f : α → β) (s : Set β) : Set α := {x | f x ∈ s}"}, {"name": "Set.univ", "module": "Mathlib.Data.Set.Defs", "kind": "def", "type": "{α : Type u} → Set α", "line": 208, "end_line": 213, "doc": "The universal set on a type `α` is the set containing all elements of `α`.\n\nThis is conceptually the \"same as\" `α` (in set theory, it is actually the same), but type theory\nmakes the distinction that `α` is a type while `Set.univ` is a term of type `Set α`. `Set.univ` can\nitself be coerced to a type `↥Set.univ` which is in bijection with (but distinct from) `α`. ", "owners": ["Formal.prior_averaged_coverage"], "source": "def univ : Set α := {_a | True}"}, {"name": "StandardBorelSpace", "module": "Mathlib.MeasureTheory.Constructions.Polish.Basic", "kind": "inductive", "type": "(α : Type u_1) → [MeasurableSpace α] → Prop", "line": 74, "end_line": 84, "doc": "A standard Borel space is a measurable space arising as the Borel sets of some Polish topology.\nThis is useful in situations where a space has no natural topology or\nthe natural topology in a space is non-Polish.\n\nTo endow a standard Borel space `α` with a compatible Polish topology, use\n`letI := upgradeStandardBorel α`. One can then use `eq_borel_upgradeStandardBorel α` to\nrewrite the `MeasurableSpace α` instance to `borel α t`, where `t` is the new topology. ", "owners": ["Formal.prior_averaged_coverage"], "source": "@[wikidata Q25378068]\nclass StandardBorelSpace [MeasurableSpace α] : Prop where\n  /-- There exists a compatible Polish topology. -/\n  polish : ∃ _ : TopologicalSpace α, BorelSpace α ∧ PolishSpace α"}, {"name": "StatLean.Bayesian.IsCredibleSet", "module": "StatLean.Bayesian.ModelChoice.Defs", "kind": "def", "type": "{Θ : Type u_1} →\n  {𝓧 : Type u_4} →\n    [mΘ : MeasurableSpace Θ] →\n      [m𝓧 : MeasurableSpace 𝓧] → ProbabilityTheory.Kernel 𝓧 Θ → MeasureTheory.Measure 𝓧 → (𝓧 → Set Θ) → ENNReal → Prop", "line": 79, "end_line": 82, "doc": "A family `C(x)` of parameter sets is a **`γ`-credible set family** for the posterior kernel\n`post` if its posterior mass is at least `1 − γ` for a.e. data (Robert Definition 5.5.2). ", "owners": ["Formal.prior_averaged_coverage"], "source": "def IsCredibleSet (post : Kernel 𝓧 Θ) (m : Measure 𝓧) (C : 𝓧 → Set Θ) (γ : ℝ≥0∞) : Prop :=\n  ∀ᵐ x ∂m, 1 - γ ≤ post x (C x)"}, {"name": "measurable_swap", "module": "Mathlib.MeasureTheory.MeasurableSpace.Constructions", "kind": "theorem", "type": "∀ {α : Type u_1} {β : Type u_2} {m : MeasurableSpace α} {mβ : MeasurableSpace β}, Measurable Prod.swap", "line": 443, "end_line": 445, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "measurable_swap.{u_1, u_2} {α : Type u_1} {β : Type u_2} {m : MeasurableSpace α}\n  {mβ : MeasurableSpace β} : Measurable Prod.swap"}, {"name": "mul_one", "module": "Mathlib.Algebra.Group.Monoid", "kind": "theorem", "type": "∀ {M : Type u_2} [inst : MulOneClass M] (a : M), a * 1 = a", "line": 94, "end_line": 96, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "mul_one.{u_2} {M : Type u_2} [MulOneClass M] (a : M) : a * 1 = a"}, {"name": "sub_nonneg", "module": "Mathlib.Algebra.Order.Group.Unbundled.Basic", "kind": "theorem", "type": "∀ {α : Type u} [inst : AddGroup α] [inst_1 : LE α] [AddRightMono α] {a b : α}, 0 ≤ a - b ↔ b ≤ a", "line": 476, "end_line": 476, "doc": null, "owners": ["Formal.prior_averaged_coverage"], "signature": "sub_nonneg.{u} {α : Type u} [AddGroup α] [LE α] [AddRightMono α] {a b : α} :\n  0 ≤ a - b ↔ b ≤ a"}], "terminal": "delivered"}</script>
 <script type="application/json" id="lean-syntax">{"Parameters and logic": [{"title": "Universal quantifier", "example": "∀ x : α, P x", "description": "For every `x` of type `α`, `P x` holds. In Types, Lean also writes the theorem’s parameters after a leading `∀`."}, {"title": "Implicit argument", "example": "{α : Type u}", "description": "Lean usually infers `α` from context. A hypothesis in braces, such as `{h : P}`, still requires a proof of `P`."}, {"title": "Typeclass argument", "example": "[MeasurableSpace Ω]", "description": "Lean looks for a required structure or property in context. Here the theorem requires a choice of measurable sets on `Ω`."}, {"title": "Function or implication", "example": "α → β", "description": "A function takes an input of type `α` to an output of type `β`. For propositions, `P → Q` means that `P` implies `Q`, and `P ↔ Q` means both implications hold."}, {"title": "Existence", "example": "∃ x, P x ∧ Q x", "description": "`∃ x` means “there exists an `x`” and `∧` means “and”. Here the same `x` must satisfy both conditions."}, {"title": "Function expression", "example": "fun x => x + 1", "description": "This gives a function by specifying its output for each input. Here it sends `x` to `x + 1`."}], "Types and conversions": [{"title": "Types and propositions", "example": "α : Type u", "description": "Here `α` is a type, such as a space of outcomes, and `x : α` means that `x` belongs to it. For a proposition `P : Prop`, the notation `h : P` gives a proof of `P`."}, {"title": "Universe parameter", "example": "Type*  ·  Type u_1", "description": "A universe level tells Lean where a type sits in its hierarchy of types. The star leaves it unnamed. Lean may show the level as `u_1` or list it after the declaration name as `.{u_1}`. It adds no mathematical assumption."}, {"title": "Coercion", "example": "↑x", "description": "Lean converts `x` to the expected type. For example, a point of the unit interval can be used as its underlying real number."}], "Measures and integrals": [{"title": "Integration", "example": "∫ x, f x ∂μ", "description": "Integrate `f` with respect to the measure `μ`. The notation `∂μ` plays the role of `dμ`. For a probability measure, this integral gives the expectation when `f` is integrable."}, {"title": "Nonnegative integral", "example": "∫⁻ x, f x ∂μ", "description": "The raised minus marks the integral of a function with values in `ℝ≥0∞` (`ENNReal`). The result can be infinite."}, {"title": "Almost everywhere", "example": "∀ᵐ x ∂μ, P x", "description": "The points where `P x` fails have measure zero under `μ`. Similarly, `f =ᵐ[μ] g` means that `f` and `g` agree almost everywhere under `μ`."}]}</script>
 <script>
 'use strict'
-const report = JSON.parse(document.getElementById('data').textContent)
+const latest = JSON.parse(document.getElementById('data').textContent)
+const initialView = !!latest.initial && new URL(location.href).searchParams.get('view')==='initial'
+const report = initialView ? latest.initial : latest
+const baselineLabel = latest.compares_previous ? 'Previous' : 'Initial'
+const pending = report.terminal==='needs_review'
+const preview = pending || report.terminal==='initial'
 const credit=report.attribution || {review:'Auditor',clauses:'Formalizer'}
 const mains = report.items.filter(i => i.role === 'main').map(r=>{
   const variables=(r.variables || []).map(v=>({
     ...v, repeated:r.variables.some(b=>b!==v && b.name===v.name)
   }))
-  return {...r,variables,binders:[...r.binders,...variables]}
+  const links=(r.links || []).map((item,j)=>({...item,key:'m'+j}))
+  return {...r,links,variables,binders:[...r.binders,...variables]}
 })
 const partial=report.terminal==='partial'
 const statusLabels={verified:'Verified',proved:'Proved',counterexample_verified:'Counterexample verified',incomplete:'Incomplete'}
@@ -778,10 +819,13 @@ function lean(source, path = [], binders = null, owner = current, positions=null
   code.append(source.slice(pos))
   return code
 }
-function sourcePanel(r, path = []) {
+function sourcePanel(r, path = [], active=[]) {
   const source = r.source || r.type || ''
-  const panel = text('div', node('div', 'origin', locationOf(r)), text('pre', lean(source, path)))
-  if(r.source && r.type && r.role!=='main' && !isLibrary(path.at(-1))){
+  const links=rows[current]?.links.filter(l=>l.definition===r.name) || []
+  const ranges=excerptRanges(source,links.map(l=>[l.key,l.lean]))
+  const code=annotate(source,ranges,current,(a,b)=>lean(source.slice(a,b),path).childNodes,active)
+  const panel = text('div', node('div', 'origin', locationOf(r)), text('pre', code))
+  if(!active.length && r.source && r.type && r.role!=='main' && !isLibrary(path.at(-1))){
     panel.append(node('div','origin',r.lean_signature?'Lean signature':'Lean type'),
       text('pre',lean(r.lean_signature || r.type,path)))
   }
@@ -917,12 +961,13 @@ function excerptRanges(source,excerpts,suffix=source){
 function clauseRanges(r,source){
   if(!r.conclusion) return []
   const clauses=r.clauses.flatMap((c,j)=>c.lean ? [['c'+(j+1),c.lean]] : [])
+  for(const l of r.links) if(!l.definition) clauses.push([l.key,l.lean])
   return excerptRanges(source,clauses,r.conclusion)
 }
 // Lean indents every nested implication and conjunction. Reflow deep printed
 // types only. Leave source code and expressions with layout-sensitive syntax intact.
 function compactType(value){
-  if(!value || !/\n {12}/.test(value) || /["«]|--|\/-|\b(?:let|match|do|by|where)\b/.test(value)) return value
+  if(!value || !/\n {6}/.test(value) || /["«]|--|\/-|\b(?:let|match|do|by|where)\b/.test(value)) return value
   const [head,...lines]=value.split('\n')
   const out=[head]
   for(const raw of lines){
@@ -946,22 +991,19 @@ function variablePositions(r,source){
   for(const v of r.variables) for(const n of v.offsets) positions.set(chars[n],v)
   return positions
 }
-function statementCode(r,i,original){
-  const source=original===r.signature ? original : compactType(original)
-  const ranges=clauseRanges(r,source)
+function annotate(source,ranges,i,piece,active=null){
   const code=text('code')
-  const positions=variablePositions(r,source)
-  const piece=(a,b)=>signatureCode(r,i,source.slice(a,b),original,positions,a).childNodes
   let at=0
   for(const {start,end,key} of ranges){
     code.append(...piece(at,start))
     const span=node('span','leanClause',...piece(start,end))
     span.dataset.clause=key
+    if(active?.includes(key)) span.setAttribute('aria-current','true')
     for(const a of span.querySelectorAll('a.def:not([data-argument])'))
       a.href=route(i,[key,a.dataset.definition])
     span.tabIndex=0
     span.setAttribute('role','link')
-    span.title='Show source clause '+key.slice(1)
+    span.title='Show source phrase'
     span.onkeydown=e=>{
       if(e.target===span && e.key==='Enter') go(route(i,[key]),'lean')
     }
@@ -969,6 +1011,14 @@ function statementCode(r,i,original){
     at=end
   }
   code.append(...piece(at))
+  return code
+}
+function statementCode(r,i,original){
+  const source=original===r.signature ? original : compactType(original)
+  const ranges=clauseRanges(r,source)
+  const positions=variablePositions(r,source)
+  const piece=(a,b)=>signatureCode(r,i,source.slice(a,b),original,positions,a).childNodes
+  const code=annotate(source,ranges,i,piece)
   // Keep the source condition when following a definition in a named hypothesis.
   const hypotheses=r.binders.filter(b=>b.is_prop && b.name && b.type)
     .map(b=>[binderKey(b),b.name+' : '+b.type])
@@ -996,7 +1046,7 @@ function setMode(value) {
     let header=value==='source' && (r.signature || r.lean_signature)
     if(header && r.variables?.length && !variablePositions(r,header))
       header=r.lean_signature || r.type
-    if(header && r.signature && r.lean_signature && r.clauses.some(c=>c.lean) &&
+    if(header && r.signature && r.lean_signature &&
        !clauseRanges(r,header).length && clauseRanges(r,r.lean_signature).length)
       header=r.lean_signature
     block.replaceChildren(statementCode(r,i,header || r.type || r.full_type || 'Type unavailable'))
@@ -1071,8 +1121,20 @@ function buildStatements() {
     }
   }
 }
+function linkedExcerpts(i,path){
+  const links=rows[i]?.links || []
+  const focus=links.find(l=>l.key===path[0])
+  if(focus) return links.filter(l=>l.phrase===focus.phrase)
+  const name=defs[path.at(-1)]?.name
+  return name ? links.filter(l=>l.path?.includes(name)) : []
+}
+function matchesExcerpt(a,links){
+  return links.some(l=>l.key===a.dataset.clause ||
+    l.path?.includes(defs[a.dataset.definition]?.name))
+}
 function selectStatements() {
   const bindings=activeBindings()
+  const excerpts=linkedExcerpts(current,trail)
   const chosen=bindings?.map(v=>v.i) || groups.get(activeGroup)?.indices || [current]
   for(const a of q('#assumptions').querySelectorAll('a')){
     if(a.hash===route(current,trail.slice(0,1)) || bindings?.some(v=>a.hash===route(v.i,[v.key]))) a.setAttribute('aria-current','true')
@@ -1088,9 +1150,10 @@ function selectStatements() {
     const links=Array.from(block.querySelectorAll('a,.leanClause'))
     const scoped=trail[0]!==focus && links.some(a=>a.dataset.definition===focus && a.dataset.argument===trail[0])
     const clause=trail.length>1 && block.querySelector('.leanClause[data-clause="'+trail[0]+'"]')
-    const matches=a=>bindings ? bindings.some(v=>v.rank===0 && v.i===i && v.key===a.dataset.binder) :
-      (a.dataset.definition || a.dataset.binder || a.dataset.clause)===focus &&
-      (!scoped || a.dataset.argument===trail[0]) && (!clause || clause.contains(a))
+    const matches=a=>bindings ? bindings.some(v=>v.i===i && (v.rank===0 ? v.key===a.dataset.binder :
+      v.rank===-1 && matchesExcerpt(a,linkedExcerpts(i,[v.key])))) :
+      matchesExcerpt(a,excerpts) || ((a.dataset.definition || a.dataset.binder || a.dataset.clause)===focus &&
+      (!scoped || a.dataset.argument===trail[0]) && (!clause || clause.contains(a)))
     const precise=selected && links.some(matches)
     block.classList.toggle('selected',selected && !precise && !bindings && !block.closest('.whole'))
     for(const a of links){
@@ -1124,7 +1187,10 @@ function setPicker(r) {
   const group = text('optgroup')
   group.label = 'Statement'
   group.append(new Option('Conclusion','c'))
-  if(r.clauses.length>1) r.clauses.forEach((c,j)=>group.append(new Option('Clause '+(j+1),'c'+(j+1))))
+  r.clauses.forEach((c,j)=>{
+    if(r.clauses.length>1 || c.lean) group.append(new Option('Clause '+(j+1),'c'+(j+1)))
+  })
+  for(const l of r.links) group.append(new Option(l.lean,l.key))
   if(activeBindings()) group.append(new Option('Shared conditions',trail[0]))
   for (const b of r.binders) group.append(new Option(binderName(b),binderKey(b)))
   q('#pick').replaceChildren(group)
@@ -1150,21 +1216,21 @@ function selectedPart(i) {
   return caption(part)+(part.indices.length>1?' · '+(part.indices.indexOf(i)+1)+' of '+part.indices.length:'')
 }
 function linkedText(lead, fragment=null) {
-  const intro=fragment ? node('span','phrase') : text('p')
+  const intro=fragment ? node('span','phrase') : text('span')
   function plain(s){
     if(!s) return
     const content=typeset(s)
     if(!fragment) intro.append(content)
     else intro.append(link(content,fragment.indices.length===1 ? fragment.indices[0] : fragment.id,
-      fragment.clause ? [fragment.clause] : [],'clauseLink'))
+      fragment.clause ? [fragment.clause] : [],fragment.precise?'clauseLink precise':'clauseLink'))
   }
   const refs=new Map()
-  for(const [i,row] of rows.entries()) for(const b of row.binders) {
+  for(const [i,row] of rows.entries()) for(const b of [...row.links,...row.binders]) {
     if(!b.phrase || !lead.includes(b.phrase)) continue
     if(fragment && (!fragment.indices.includes(i) || targets[targetIndex].lead?.includes(b.phrase))) continue
     if(!refs.has(b.phrase)) refs.set(b.phrase,[])
-    const rank=b.visibility==='instance_implicit' ? 2 : b.is_prop ? 0 : 1
-    refs.get(b.phrase).push({i,key:binderKey(b),name:binderName(b),rank})
+    const rank=b.key ? -1 : b.visibility==='instance_implicit' ? 2 : b.is_prop ? 0 : 1
+    refs.get(b.phrase).push({i,key:b.key || binderKey(b),name:b.lean || binderName(b),rank})
   }
   let offset=0
   for(const [phrase,links] of [...refs].sort(([a],[b])=>lead.indexOf(a)-lead.indexOf(b))){
@@ -1172,9 +1238,11 @@ function linkedText(lead, fragment=null) {
     links.sort((a,b)=>a.rank-b.rank)
     const a=link(typeset(phrase),links[0].i,[links[0].key],'lead')
     a.bindings=links
-    if(links.filter(v=>v.rank===0).length>1){
+    const traces=links.filter((v,j)=>v.rank===-1 && links.findIndex(other=>v.i===other.i)===j)
+    if(traces.length) a.classList.add('trace')
+    if(traces.length>1 || (!traces.length && links.filter(v=>v.rank===0).length>1)){
       a.dataset.shared='s'+shared.size
-      shared.set(a.dataset.shared,links)
+      shared.set(a.dataset.shared,traces.length?traces:links)
       a.href=route(links[0].i,[a.dataset.shared])
     }
     plain(lead.slice(offset,start))
@@ -1187,12 +1255,17 @@ function linkedText(lead, fragment=null) {
 const shared=new Map()
 const activeBindings=()=>shared.get(trail[0])
 function markLead(){
+  const excerpts=linkedExcerpts(current,trail)
   for(const a of q('#passage').querySelectorAll('.lead')){
     const choice=a.bindings.find(v=>v.i===current && v.key===trail[0]) ||
                  a.bindings.find(v=>v.i===current) || a.bindings[0]
-    if(!a.dataset.shared) a.href=route(choice.i,[choice.key])
+    if(!a.dataset.shared){
+      const primary=a.bindings.find(v=>v.i===choice.i && v.rank===-1) || choice
+      a.href=route(primary.i,[primary.key])
+    }
     a.title=a.bindings.filter(v=>v.i===choice.i).map(v=>v.name).join(', ')
-    if((choice.i===current && choice.key===trail[0]) || (a.dataset.shared && a.dataset.shared===trail[0])) a.setAttribute('aria-current','true')
+    const match=a.bindings.some(v=>v.i===current && excerpts.some(l=>l.key===v.key))
+    if(match || (choice.i===current && choice.key===trail[0]) || (a.dataset.shared && a.dataset.shared===trail[0])) a.setAttribute('aria-current','true')
     else a.removeAttribute('aria-current')
   }
 }
@@ -1202,7 +1275,7 @@ function citationText(value){
     .replace(/^Task\/source\/book\.(?:txt|pdf)\s*[,;:]\s*/i,'').trim()
 }
 function sourceTitle(book,index){
-  const raw=book.book || ''
+  const raw=(book.book || '').replace(/\s*\(PDF (pp?\.\s*[\d–-]+)\)\.?$/i,', $1')
   const location=raw.match(/^(.+?)\s+\(([^()]*\.[a-zA-Z]{2,5}(?:,\s*[^()]+)?)\)$/) ||
     raw.match(/^(.+?),\s+([^,\s]+\/[^,\s]+\.[a-zA-Z]{2,5}(?:,.*)?)$/)
   const heading=citationText(location?.[1] || raw) || (targets.length>1 ? 'Result '+(index+1) : report.task || 'Statement')
@@ -1309,7 +1382,8 @@ function buildSource(book) {
   passage.replaceChildren()
   shared.clear()
   q('#unlinked').replaceChildren()
-  if(book.lead) passage.append(linkedText(book.lead))
+  const continuous=book.parts.length===1 && !book.parts[0].label
+  if(book.lead && !continuous) passage.append(text('p',linkedText(book.lead)))
   const indexByName=new Map(rows.map((r,i)=>[r.name,i]))
   groups.clear()
   parts=[]
@@ -1318,6 +1392,7 @@ function buildSource(book) {
     const part={index,label:source.label,id:'g'+index,indices:[]}
     parts.push(part)
     const copy=text('div')
+    if(continuous && book.lead) copy.append(linkedText(book.lead),' ')
     for(const phrase of source.phrases){
       const indices=phrase.decls.map(n=>indexByName.get(n)).filter(i=>i!==undefined)
       const id='f'+fragments.length
@@ -1325,7 +1400,10 @@ function buildSource(book) {
       if(indices.length===1){
         const clauses=rows[indices[0]].clauses
         const matches=clauses.map((c,j)=>c.clause===phrase.text && (c.part||'')===(source.label||'')?j+1:0).filter(Boolean)
-        if(clauses.length>1 && matches.length===1) f.clause='c'+matches[0]
+        if(matches.length===1){
+          f.precise=!!clauses[matches[0]-1].lean
+          if(clauses.length>1 || f.precise) f.clause='c'+matches[0]
+        }
       }
       fragments.push(f)
       if(indices.length>1) groups.set(id,f)
@@ -1359,9 +1437,6 @@ function buildSource(book) {
   if(context.childElementCount>1) passage.append(context)
   const missing=fragments.filter(f=>!f.indices.length)
   const orphan=rows.filter((r,i)=>!linked(i).length)
-  q('#coverage').replaceChildren(text('strong',(fragments.length-missing.length)+' / '+fragments.length+
-    (fragments.length===1?' clause linked':' clauses linked')),
-    node('span','muted',rows.length+' Lean statement'+(rows.length===1?'':'s')))
   q('.guide').textContent=parts.some(p=>p.label)?
     'Select a part label or a phrase. Select a Lean name to inspect its meaning.':
     'Select a phrase or a Lean name to see how they correspond.'
@@ -1429,7 +1504,7 @@ function selectSource(i) {
     if(a.dataset.route===route(i,trail.slice(0,1))) a.setAttribute('aria-current','true')
     else a.removeAttribute('aria-current')
   }
-  const specific=q('.lead[aria-current]') || /^[bq]/.test(trail[0]) || isLibrary(trail[0])
+  const specific=q('.lead[aria-current]') || /^[bqm]/.test(trail[0]) || isLibrary(trail[0])
   for(const f of fragments){
     const a=q('[data-fragment="'+f.id+'"]')
     const hit=activeGroup ? (f.id===activeGroup || f.part.id===activeGroup) : f.indices.includes(i)
@@ -1501,6 +1576,13 @@ function sharedConditions(bindings) {
   let parameters=false
   for(const {i,key} of bindings) {
     const row=rows[i], b=row.binders.find(b=>binderKey(b)===key)
+    if(key.startsWith('m')){
+      const snippets=linkedExcerpts(i,[key]).map(l=>text('code',l.lean))
+      const a=link(short(row.name),i,[key])
+      a.append(text('span',...snippets.flatMap(s=>[s,text('br')])))
+      list.append(a)
+      continue
+    }
     if(!b.is_prop && !parameters){
       list.append(node('div','eyebrow','Parameters'))
       parameters=true
@@ -1524,10 +1606,44 @@ function explanation(r) {
   const back=node('div','mini',link('Conclusion',current,['c']))
   for(const id of trail.slice(0,-1)) {
     if (id==='c') continue
-    const name=/^c\d+$/.test(id)?'Clause '+id.slice(1):defs[id]?short(defName(defs[id])):binderName(r.binders.find(b=>binderKey(b)===id))
+    const name=/^m\d+$/.test(id)?'Source phrase':/^c\d+$/.test(id)?'Clause '+id.slice(1):defs[id]?short(defName(defs[id])):binderName(r.binders.find(b=>binderKey(b)===id))
     back.append(' / ',link(name,current,trail.slice(0,trail.indexOf(id)+1)))
   }
-  if(binder?.variable){
+  if(/^m\d+$/.test(key)){
+    const links=linkedExcerpts(current,trail)
+    left.append(label('Source phrase'),text('h3',typeset(links[0].phrase)))
+    const notes=new Set(links.map(l=>l.evidence).filter(Boolean))
+    if(!notes.size){
+      const c=r.clauses.find(c=>c.clause.includes(links[0].phrase))
+      if(c) notes.add(c.evidence)
+    }
+    for(const note of notes) left.append(prose(note))
+    const shown=new Set()
+    for(const l of links){
+      if(!l.definition){
+        right.append(label('Lean conclusion · '+locationOf(r)),text('pre',lean(l.lean,[key],r.binders)))
+        continue
+      }
+      if(shown.has(l.definition)) continue
+      shown.add(l.definition)
+      const path=l.path.map(name=>exact.get(name))
+      const d=defs[path.at(-1)]
+      const panel=sourcePanel(d,path,links.map(v=>v.key))
+      const title=panel.firstChild
+      title.classList.add('traceHeading')
+      title.replaceChildren()
+      for(const [j,id] of path.entries()){
+        if(j) title.append(' → ')
+        title.append(link(text('code',defName(defs[id])),current,path.slice(0,j+1)))
+      }
+      title.append(text('small',locationOf(d)))
+      right.append(panel)
+    }
+    if(!notes.size && shown.size===1){
+      const reading=defs[exact.get(links.find(l=>l.definition).definition)].review?.book_text
+      if(reading) left.append(prose(reading))
+    }
+  } else if(binder?.variable){
     const v=binder, witness=v.quantifier==='∃'
     const title=witness?'Existential witness':'Universal variable'
     left.append(node('div','binderTitle',text('code',binderName(v)),label(title+' · '+originLabel(r,v))))
@@ -1551,7 +1667,7 @@ function explanation(r) {
     const heading=node('div','binderTitle',text('code',binderName(binder)),
       label((binder.is_prop?'Assumption':'Parameter')+' · '+originLabel(r,binder)))
     left.append(heading,prose(binder.evidence))
-    const usage=typeof binder.effectively_used==='boolean' ? (binder.effectively_used?'Used in the proof':'Unused in the proof') : 'Proof use unknown'
+    const usage=preview ? 'Proof pending' : typeof binder.effectively_used==='boolean' ? (binder.effectively_used?'Used in the proof':'Unused in the proof') : 'Proof use unknown'
     const meta=node('span',unused(binder)?'unused':'muted',['Argument '+binder.binder,visibility(binder),usage].filter(Boolean).join(' · '))
     right.append(node('div','row',meta,back),text('pre',anonymous(binder)?'':binderName(binder)+' : ',lean(binder.type||'Unavailable',trail,r.binders)))
     const related=new Set(Array.from(right.querySelectorAll('a.def'),a=>a.dataset.definition))
@@ -1606,7 +1722,7 @@ function explanation(r) {
   }
   if(!defs[key] && r.review.task_scope && (!binder || taskBinder(r,binder)))
     left.append(scopeNote(r.review.task_scope,[current]))
-  if(!binder && !isLibrary(key) && ids.size) right.append(definitionLinks(ids,key))
+  if(!binder && !isLibrary(key) && !key.startsWith('m') && ids.size) right.append(definitionLinks(ids,key))
   return node('div','pair',left,right)
 }
 function parameters(r){
@@ -1624,7 +1740,7 @@ function parameters(r){
   for(const b of r.binders){
     const key=binderKey(b)
     const name=link(binderName(b),current,[key],'inspect')
-    const usage=b.variable?'—':typeof b.effectively_used==='boolean'?(b.effectively_used?'Used':'Unused'):'Unknown'
+    const usage=b.variable?'—':preview?'Pending':typeof b.effectively_used==='boolean'?(b.effectively_used?'Used':'Unused'):'Unknown'
     const row=node('tr','part',text('td',name,text('small',visibility(b))),
       text('td',lean(b.type || 'Unavailable',[key],r.binders)),
       node('td',taskBinder(r,b)?'scopeOrigin':'',originLabel(r,b)),text('td',usage))
@@ -1659,8 +1775,11 @@ function checks(r){
   group('Verification')
   if(partial) add('Run','Partial results')
   if(r && r.status) add('Declaration status',statusLabels[r.status])
-  if(info.stage==='final' && typeof info.passed==='boolean') add('Lean verification',info.passed?'PASS':'FAIL')
-  add('Statement audit',report.verdict)
+  if(preview) add('Run',report.status)
+  if(!preview && info.stage==='final' && typeof info.passed==='boolean') add('Lean verification',info.passed?'PASS':'FAIL')
+  add(info.audit_stage==='alarm'?'Hypothesis review':'Statement audit',report.verdict)
+  if(report.statements_unchanged) add('Comparison','Statements and source correspondence unchanged since '+
+    (report.compares_previous?'the previous version':'initial approval'))
   add('Build warnings for sorry',info.sorry_warnings)
   if(!r && mains.every(row=>Array.isArray(row.axioms))){
     const axioms=[...new Set(mains.flatMap(row=>row.axioms))].sort()
@@ -1680,9 +1799,9 @@ function checks(r){
   if(r){
     add('Declaration',r.name)
     add('Source file',locationOf(r))
-    if(!partial || r.status==='proved')
+    if(!preview && (!partial || r.status==='proved'))
       add('Unused assumptions here',r.binders.filter(unused).map(binderName).join(', ')||'None')
-    add('Axioms',Array.isArray(r.axioms)?r.axioms.join(', ')||'None':'Unavailable')
+    if(!preview) add('Axioms',Array.isArray(r.axioms)?r.axioms.join(', ')||'None':'Unavailable')
     if(r.counterexample){
       add('Verified negation',r.counterexample.name)
       add('Negation axioms',r.counterexample.axioms.join(', ')||'None')
@@ -1727,7 +1846,7 @@ function inspect(r) {
   }
   q('#pick').value=trail.at(-1)
   q('#focusLabel').textContent=selectedPart(current)
-  q('#tabs [value="proof"]').textContent=r.counterexample?'Counterexample':r.status==='incomplete'?'Source':'Proof'
+  q('#tabs [value="proof"]').textContent=preview?'Lean source':r.counterexample?'Counterexample':r.status==='incomplete'?'Source':'Proof'
   for(const button of q('#tabs').children) button.setAttribute('aria-pressed',String(button.value===tab))
   const body=node('div','widePanel')
   if(tab==='parameters') body.append(parameters(r))
@@ -1754,6 +1873,7 @@ function inspect(r) {
   else if(tab==='checks') body.append(auditReading(r),checks(r))
   panel.replaceChildren(tab==='explain'?explanation(r):body)
   panel.scrollTop=0
+  if(tab==='explain') reveal(panel,panel.querySelector('.leanClause[aria-current]'))
   selectStatements()
 }
 function resizePanel(large,scroll=true){
@@ -1789,6 +1909,7 @@ function activate(page){
   q('nav').scrollTop=q('#result').scrollTop=0
 }
 function show(origin='url'){
+  for(const el of document.querySelectorAll('.paired')) el.classList.remove('paired')
   const path=location.hash.slice(1).split('/')
   const page=/^t\d+$/.test(path[0]) ? Number(path.shift().slice(1)) : 0
   const index=targets[page] ? page : 0
@@ -1811,6 +1932,7 @@ function show(origin='url'){
   const r=rows[pos]
   trail=path.filter((key,j)=>(/^\d+$/.test(key)&&defs[key])||(j===0&&(key==='c'||
     (/^c[1-9]\d*$/.test(key) && r.clauses[Number(key.slice(1))-1]) ||
+    r.links.some(l=>l.key===key) ||
     (shared.get(key)?.[0].i===pos && path.length===1) || r.binders.some(b=>binderKey(b)===key))))
   if(!trail.length) trail=['c']
   setPicker(r)
@@ -1871,12 +1993,99 @@ function findEntries(){
   })
   if(!results.childElementCount) results.append(text('p','No matches.'))
 }
-if(report.notice){
+function targetLink(id, dialog){
+  const i=targets.findIndex(t=>t.id===id)
+  if(i<0) return text('span',id)
+  const button=node('button','revisionLink',sourceTitles[i].menu+' ↗')
+  button.onclick=()=>{ dialog.close(); go(route('',[],i),'target') }
+  return button
+}
+function highlight(code, other){
+  if(code==null) return node('p','muted','No visible declaration')
+  if(!other || other===code) return text('pre',code)
+  let start=0, end=0
+  const limit=Math.min(code.length,other.length)
+  while(start<limit && code[start]===other[start]) start++
+  while(start+end<limit && code.at(-end-1)===other.at(-end-1)) end++
+  return text('pre',code.slice(0,start),text('mark',code.slice(start,code.length-end)),code.slice(code.length-end))
+}
+function showChanges(label){
+  const panel=q('#changesBody'), dialog=q('#changesDialog')
+  panel.replaceChildren()
+  q('#changesTitle').textContent=latest.revision_responses?.length?'Revision review':
+    latest.compares_previous?'Changes since the previous version':'Changes since initial approval'
+  for(const row of latest.revision_responses||[]){
+    const decision={corrected:'Corrected',retained:'Retained',open:'Open'}[row.decision]
+    panel.append(text('section',text('h3',row.id+' · '+decision),prose(row.reason)))
+  }
+  if(latest.statements_unchanged)
+    panel.append(node('p','muted','The statements and source correspondence are unchanged.'))
+  for(const item of latest.changes?.declarations||[]){
+    const {name,kind,before,after}=item
+    const section=text('section',text('h3',kind+' · ',text('code',name)))
+    if(before || after) section.append(node('div','versions',
+      text('div',text('strong',baselineLabel),highlight(before,after)),
+      text('div',text('strong',label),highlight(after,before))))
+    if(before===after) section.append(text('p','The elaborated declaration changed even though its displayed text is identical or unavailable.'))
+    panel.append(section)
+  }
+  const links=latest.changes?.correspondence||[]
+  if(links.length){
+    const section=text('section',text('h3','Source correspondence'))
+    const labels={book:'source reference',lead:'introduction',clauses:'statement clauses',hypotheses:'assumptions',links:'phrase links'}
+    for(const row of links) section.append(text('div',targetLink(row.target,dialog),
+      node('span','muted',row.fields.map(k=>labels[k]||k).join(', '))))
+    panel.append(section)
+  }
+  if(!panel.childElementCount) panel.append(text('p','The review evidence changed. Compare the two versions in the reader.'))
+  dialog.showModal()
+  dialog.scrollTop=0
+}
+if(preview || latest.changes || latest.revision_responses?.length){
+  q('#revisions').hidden=false
+  q('#revisions').classList.toggle('pending',pending)
+  q('#phase').textContent=preview?report.status:''
+  if(pending){
+    if(report.notice) q('#record').append(text('p',report.notice))
+    for(const f of report.findings||[]){
+      const box=node('section','finding',text('h3',f.id || 'Finding'),prose(f.claim))
+      if(Array.isArray(f.targets)) for(const id of f.targets) box.append(targetLink(id,q('#auditDialog')))
+      if(typeof f.required_change==='string' && f.required_change) box.append(prose(f.required_change))
+      const evidence=node('details','reviewGroup',text('summary','Evidence'))
+      for(const [title,value] of [['Source',f.book_ref],['Lean',f.lean_ref],['Witness',f.witness]])
+        if(typeof value==='string' && value) evidence.append(text('h4',title),prose(value))
+      if(evidence.childElementCount>1) box.append(evidence)
+      q('#record').append(box)
+    }
+  }
+  const label=latest.terminal==='needs_review'?'Proposed':latest.terminal==='initial'||latest.compares_previous?'Revised':'Final'
+  if(latest.changes){
+    const select=q('#version')
+    select.hidden=false
+    select.add(new Option(baselineLabel,'initial'))
+    select.add(new Option(label,'latest'))
+    select.value=initialView?'initial':'latest'
+    select.onchange=()=>{
+      const url=new URL(location.href)
+      if(select.value==='initial') url.searchParams.set('view','initial')
+      else url.searchParams.delete('view')
+      url.hash=route('',[],targetIndex)
+      location.assign(url.href)
+    }
+  }
+  if(latest.changes || latest.revision_responses?.length){
+    q('#compare').hidden=false
+    if(!latest.changes) q('#compare').textContent='Revision review'
+    q('#compare').onclick=()=>showChanges(label)
+  }
+}
+if(report.notice && !pending){
   q('#notice').textContent=report.notice
   q('#notice').hidden=false
 }
-q('#verdict').textContent=partial?'Partial':report.terminal==='delivered'?'Verified':'Audit · '+report.verdict
-q('#review').classList.toggle('partial',partial)
+q('#verdict').textContent=pending && report.findings?.length?'Findings ('+report.findings.length+')':
+  preview?'Details':partial?'Partial':report.terminal==='delivered'?'Verified':'Audit · '+report.verdict
+q('#review').classList.toggle('partial',partial || pending)
 q('#review').title='Review details'
 for(const [i,t] of targets.entries()){
   if(!t.status) continue
@@ -1936,6 +2145,31 @@ document.addEventListener('keydown', e => {
   if (!q('#settings').hidden) toggleSettings(false,true)
   else if (!q('aside').hidden) closePanel()
 })
+// Preview the opposite side without changing the selected explanation or browser history.
+document.addEventListener('pointerover', e=>{
+  if(e.pointerType!=='mouse') return
+  const item=e.target.closest('#passage .lead,#passage .clauseLink.precise,.leanClause,#listing .def')
+  if(!item || item.contains(e.relatedTarget)) return
+  const paired=[]
+  function highlight(el){ el.classList.add('paired'); paired.push(el) }
+  if(item.closest('#passage')){
+    const [row,key]=item.hash.split('/').slice(1)
+    for(const v of shared.get(key) || [{i:row,key}]){
+      const links=linkedExcerpts(v.i,[v.key])
+      for(const el of statements[v.i].querySelectorAll('a,.leanClause')){
+        if(el.dataset.clause===v.key || el.dataset.binder===v.key || matchesExcerpt(el,links)) highlight(el)
+      }
+    }
+  }else{
+    const i=Number(item.closest('.signature')?.dataset.index ?? current)
+    const key=item.closest('.leanClause')?.dataset.clause || item.dataset.definition
+    const links=linkedExcerpts(i,[key])
+    for(const a of q('#passage').querySelectorAll('.lead,.clauseLink.precise')){
+      if(a.hash===route(i,[key]) || a.bindings?.some(v=>v.i===i && links.some(l=>l.key===v.key))) highlight(a)
+    }
+  }
+  item.addEventListener('pointerleave',()=>paired.forEach(el=>el.classList.remove('paired')),{once:true})
+})
 document.addEventListener('click', e => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button!==0) return
   let a=e.target.closest('a')
@@ -1943,10 +2177,10 @@ document.addEventListener('click', e => {
   const row=e.target.closest('.part')
   if (!a && !window.getSelection().toString()) {
     if (row) a=row.querySelector('a.inspect')
-    else if (statement) {
+    else if (statement || e.target.closest('#defpanel .leanClause')) {
       e.preventDefault()
       const clause=e.target.closest('.leanClause')
-      go(route(statement.dataset.index,clause?[clause.dataset.clause]:[]),'lean')
+      go(route(statement?.dataset.index ?? current,clause?[clause.dataset.clause]:[]),'lean')
       return
     }
   }

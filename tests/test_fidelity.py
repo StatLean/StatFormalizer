@@ -64,6 +64,45 @@ class Coverage(unittest.TestCase):
             rows[1]['lean'] = invalid
             self.assertTrue(problems(check), invalid)
 
+    def test_links_follow_the_target_through_local_definitions(self):
+        check = example_check()
+        entry = check['fidelity']['T1']
+        entry['lead'] = r'Assume \(x > 0\) and x is small.'
+        a = dict(decl='Formal.main', phrase=r'\(x > 0\)', definition='Formal.Valid', lean='0 < x')
+        b = dict(a, phrase='x is small', lean='x < 10')
+        entry['links'] = [a, b]
+        check['surface'].update(dependencies={'Formal.main': ['Formal.Setup'],
+            'Formal.Setup': ['Formal.Valid'], 'Formal.Valid': ['Formal.Setup'], 'Formal.other': ['Formal.Other']})
+        for name in ('Formal.Valid', 'Formal.Other'):
+            check['surface']['items'].append(dict(name=name, role='definition',
+                source='/-- Use bound x. -/\ndef Valid (x : ℕ) := 0 <\n  x ∧ x < 10'))
+        self.assertEqual(problems(check), [])
+        self.assertEqual(fidelity.definition_path(check['surface'], 'Formal.main', 'Formal.Valid'),
+                         ['Formal.Setup', 'Formal.Valid'])
+        before = fidelity.fingerprint(check)
+        for change in (dict(phrase='missing'), dict(phrase='x > 0'), dict(lean='x'),
+                       dict(lean='bound x'), dict(lean='0 ≤ x'), dict(definition='Formal.main'),
+                       dict(definition='Formal.Other'), dict(definition='Missing'), dict(definition=[]),
+                       dict(decl='Formal.other'), dict(evidence={}), dict(lean='0 < x ∧ x < 10')):
+            entry['links'] = [dict(a, **change), b]
+            self.assertTrue(problems(check), change)
+        entry['links'] = [a, dict(b, phrase=a['phrase'])]
+        self.assertEqual(problems(check), [])
+        self.assertNotEqual(before, fidelity.fingerprint(check))
+
+    def test_links_share_the_source_and_conclusion_with_existing_records(self):
+        check = example_check()
+        entry = check['fidelity']['T1']
+        entry['clauses'][0].update(clause='Given a bound, P and Q hold.', lean='P x')
+        check['facts']['Formal.main']['conclusion'] = 'P x ∧ Q x'
+        entry['hypotheses'][0]['phrase'] = 'a bound'
+        item = dict(decl='Formal.main', phrase='Q', lean='Q x')
+        entry['links'] = [item]
+        self.assertEqual(problems(check), [])
+        for invalid in (None, [item, item], ['Q'], [dict(item, lean='P x')], [dict(item, phrase='bound')]):
+            entry['links'] = invalid
+            self.assertTrue(problems(check), invalid)
+
     def test_missing_proof_sketch_blocks_delivery_only(self):
         check = dict(example_check(), stage='statements', plan_problems=['missing proof sketch'])
         self.assertEqual(problems(check), [])
@@ -187,6 +226,8 @@ class Reports(unittest.TestCase):
     def test_task_scope_uses_explicit_binder_numbers(self):
         item = self.raw['items'][0]
         inventory = {item['name']: [{'binder': 1}]}
+        item['task_binders'] = []
+        contracts.validate_audit_report(self.raw, binders=inventory)
         item['task_binders'] = [1]
         with self.assertRaises(contracts.Rejected):
             contracts.validate_audit_report(self.raw, binders=inventory)

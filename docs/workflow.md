@@ -17,15 +17,15 @@
   <a href="#verification">Verification</a>&nbsp;·
   <a href="#results">Results</a>&nbsp;·
   <a href="#checkpoints-and-recovery">Recovery</a>&nbsp;·
-  <a href="#development">Development</a>
+  <a href="#testing">Testing</a>
 </p>
 
 ## Architecture
 
 A proof can pass Lean’s checks even if the translation missed a condition in
-the paper. The **Formalizer** writes the Lean statement and an independent
-**Auditor** compares it with the source. After approval, the Formalizer can
-assign parts of the proof to **Workers**.
+the paper. The **Formalizer** writes the Lean statement. In a separate
+session, the **Auditor** compares it with the source. After approval, the
+Formalizer can assign parts of the proof to **Workers**.
 
 ![The Auditor can return a draft for revision. After approval, the Formalizer and optional Workers develop proofs. StatFormalizer checks Worker changes before integration and verifies the complete project.](img/architecture.svg)
 
@@ -34,14 +34,15 @@ agents. It records an **approval** for the statement, definitions and links to
 the source. Each **checkpoint** saves a version of the project in `stable/`.
 Several proof revisions can share one approval.
 
-The `./wf` commands below run inside agent workspaces. For commands you can
-run yourself, see the [CLI guide](cli.md).
+For setup and commands, see the [CLI guide](cli.md).
 
 ## Statement formalization
 
-Each requested result is a **target**. StatFormalizer saves a copy of the
-input and assigns each target an ID such as `T1`. The Formalizer writes the
-Lean statements and links each one to the passage it represents.
+Each requested result is a **target**. For a whole paper, the
+[skill](../skills/statformalizer/SKILL.md#formalize-a-result) lists the results
+in the main text and appendices. The CLI assigns each target an ID such as
+`T1`. The Formalizer links each Lean statement to its source. Verification
+covers the listed targets.
 
 For [Proposition 1](../examples/credible-set.md), the mapping links `T1` to
 `Formal.prior_averaged_coverage`. The conclusion measures the probability of
@@ -52,16 +53,16 @@ so the Auditor can examine them too.
 
 ### How assumptions are matched
 
-In the [example report](../README.md#example-output), the phrase “a measurable
-graph” corresponds to the Lean assumption `hG`. The Auditor also checks
-parameters that Lean fills in automatically. Each parameter needs an explanation
-of where it comes from.
+In the [example report](../README.md#example-output), “a measurable graph”
+corresponds to the Lean assumption `hG`. The Formalizer accounts for every
+parameter, including those Lean infers. The Auditor checks the explanation
+against the paper.
 
 | Classification | Example or consequence |
 | --- | --- |
 | `Source` | The paper states the assumption, either in the result itself or earlier in the text. |
 | `Encoding` | Lean needs a type for the sample space. The record explains how the type represents the objects in the paper. |
-| `Drift` | An extra assumption restricts the claim. The Formalizer must remove it and prove it internally if needed. |
+| `Drift` | A missing, extra or altered condition changes the claim. The Formalizer restores the original scope and proves any extra condition internally if needed. |
 
 Quantifier order matters too. A bound of the form `∀ n, ∃ C, …` allows the
 constant `C` to depend on the sample size `n`. Reversing the order to
@@ -80,26 +81,28 @@ placeholder for an unfinished proof. Definitions must be complete.
 | `blueprint/fidelity.json` | Source passages to assumptions, conclusions and quantified variables |
 | `blueprint/src/content.tex` | Each planned result to a proof sketch and its dependencies |
 
-`./wf check --stage statements` lists parameters in declaration order. In
-Proposition 1, `hG` is parameter 14 of 15, counting implicit ones. The
-[correspondence check](../workflow/review/fidelity.py) blocks review if a
-parameter entry is missing or marked `Drift`.
+The [correspondence check](../workflow/review/fidelity.py) blocks review if
+a parameter entry is missing or marked `Drift`. For a phrase linked to code
+inside a definition, it checks that the statement uses the definition and
+that the quoted code occurs once. The Auditor checks the meaning in context.
 
-For variables bound by `∀` or `∃`, the Formalizer records the source symbol and
-meaning in `variables`. In the HTML report, select a symbol to inspect its
-scope. Look under **Quantified in Lean** for implicit or ambiguous symbols.
-See the [record format and example](../prompts/formalizer.md#blueprint).
+Select a linked symbol in the report to inspect its scope. **Quantified in Lean**
+lists variables with implicit or ambiguous notation. See the
+[record format and example](../prompts/formalizer.md#blueprint).
 
 </details>
 
 ## Independent audit
 
-The Formalizer requests a review with `./wf audit`. A fresh
-[Auditor](../prompts/auditor.md) compares the statement and its definitions
-with the source in both directions.
+The Formalizer and [Auditor](../prompts/auditor.md) use the same [configured
+model](configuration.md#model-and-time-limits) in separate sessions. Each
+audit starts with the source, Lean files, correspondence records, deviations
+and earlier reviews. The proof plan stays with the proof team.
 
-- Does the Lean statement cover every requested part of the result?
-- Does the source or the Lean representation justify every assumption?
+The Auditor checks that the Lean statements and definitions cover every
+requested part. For each assumption, the Auditor identifies its source
+in the paper or checks that it faithfully represents a mathematical object
+in Lean.
 
 | Verdict | What happens next |
 | --- | --- |
@@ -107,20 +110,18 @@ with the source in both directions.
 | `FAIL` | The Auditor identifies a discrepancy. The Formalizer corrects it or responds with source evidence in `DEVIATIONS.md`. |
 | `INCOMPLETE` | The review leaves evidence or coverage unresolved. Approval waits for a complete review. |
 
-The [review limits](../configs/default.json) allow three initial statement
-review rounds and six Auditor sessions overall. If a required review cannot
-finish within the budget, the run stops with `needs_review`.
+The [default limits](../configs/default.json) allow three statement rounds.
+A fourth is available if the last two reviews were complete, both failed
+and the revised submission narrowed the set of disputed targets. The Auditor
+checks the full submission again. A run that reaches the review limit
+without approval stops with `needs_review`.
 
 ### What an approval covers
 
-**The Auditor approves the statement. Lean checks the proof.** For example,
-you can replace a long sequence of tactics with a single lemma without asking
-the Auditor to compare the same statement with the paper again.
-
 StatFormalizer records a [fingerprint](../workflow/review/fidelity.py) of the
-source, the Lean statements and their definitions, and the records linking
-them. The [fingerprint excludes theorem proofs](../checks/WfSurface.lean).
-Changing a definition can trigger review even if the theorem still compiles.
+source, Lean statements, relevant definitions and correspondence records.
+The [Lean inspector](../checks/WfSurface.lean) excludes theorem proofs from
+this fingerprint. Lean checks each new proof.
 
 | Change after approval | Effect |
 | --- | --- |
@@ -129,56 +130,61 @@ Changing a definition can trigger review even if the theorem still compiles.
 | Change which Lean theorem represents a result or revise the source evidence | The Auditor reviews the revised correspondence. |
 | Stop using an assumption | StatFormalizer checks whether the Auditor already reviewed the unused assumption. If it needs a new review, `verify` stops. |
 
-During a run, the Formalizer can request a change audit with
-`./wf audit --note "reason for the change"`. After a run, the
-[`verify` command](cli.md#verify-proof-edits) checks proof edits against the
-saved approval. A new source or theorem statement needs a new run.
+After delivery, use [`verify`](cli.md#verify-proof-edits) for proof edits.
+Use [`revise`](cli.md#revise-a-formalization) to question a statement or its
+correspondence with the paper.
+
+### User revisions
+
+A revision starts from the checkpoint in a new folder and can reuse proofs.
+Before Workers start, the Auditor reviews all targets and answers each
+question. Open or missing answers prevent approval. Resuming an interrupted
+revision preserves its questions and any approval it earned.
 
 ## Proof construction
 
-The Formalizer follows the author’s proof when possible and records substantial
-changes of strategy in `DEVIATIONS.md`. It can work alone or assign modules to
-[Workers](configuration.md#worker-scheduling) after statement approval.
+The Formalizer follows the author's proof when possible and records
+substantial changes of strategy in `DEVIATIONS.md`. It groups related
+lemmas in a module so independent arguments can proceed in parallel.
 
 ### How modules are assigned
 
-By default, the Formalizer can start parallel work when two or more modules
-each have at least three unfinished proofs. It keeps the largest module and
-can assign the others to Workers.
+By default, the coordinator starts a queue after statement approval if at
+least two modules each have three or more unfinished proofs. The Formalizer
+keeps the module with the most unfinished proofs. It can also
+[delegate a module](../prompts/delegation.md) later, even if the initial queue
+was empty.
 
-A Worker may rely on a lemma whose proof is still in progress elsewhere.
-The final check requires every proof to be complete.
+The [scheduler](../workflow/coordination/blueprint.py) uses `\uses` links
+in the proof plan to alternate between shared prerequisites and large
+modules. [Available CPU and memory](configuration.md#worker-scheduling)
+determine when queued Workers can start.
+
+A Worker can use a lemma whose statement passed review while another
+session proves it. Final verification requires both proofs to be complete
+and rejects dependencies on refuted claims.
 
 ### How a Worker’s changes enter the project
 
-The coordinator checks the Worker’s proofs and combines them with the current
-project in a temporary workspace. It builds the whole project to catch errors
-in files that depend on the changed module. It also checks that the approved
-statements and definitions are intact.
+Each Worker edits its assigned module and helpers in a separate workspace.
+The [coordinator](../workflow/coordination/workers.py) integrates one result
+at a time.
 
-If the checks pass, the coordinator saves a checkpoint. On conflict or failure,
-it sends the changes and diagnostics to the Formalizer.
+1. It combines the edits with the latest project. If both sessions changed a
+   file, it uses the Worker’s starting copy as the base for a three-way merge.
+2. It builds the project in a temporary folder, checks the assigned proofs
+   and confirms that the approved statements and definitions are unchanged.
+3. It saves a checkpoint on success. If the project advanced during the
+   check, it retries against the newer checkpoint.
 
-<details>
-<summary>Task order, merge conflicts and retries</summary>
-
-The [scheduler](../workflow/coordination/blueprint.py) reads `\uses` links in the
-proof plan and alternates between shared prerequisites and large modules.
-Smaller modules can enter the queue once parallel work starts.
-
-If both agents edit a file, the [coordinator](../workflow/coordination/workers.py)
-uses the Worker’s starting copy for a three-way merge. If the checkpoint changes
-during verification, it retries against the latest checkpoint. The Formalizer
-can [delegate helpers](../prompts/delegation.md) with `./wf submit` or retry
-a failed task with `./wf retry`. The default is three attempts per task.
-
-</details>
+On a conflict or failed check, the Formalizer receives the edits and
+diagnostics. It can revise the proof or retry the assignment, with up to
+three Worker attempts per task by default.
 
 ## Verification
 
-Once Workers have returned, `./wf finish` requests a check of the entire project.
-The [verifier](../workflow/lean/verify.py) and [run coordinator](../workflow/runner.py)
-enforce the following conditions.
+Once Workers have returned, the [verifier](../workflow/lean/verify.py) and
+[coordinator](../workflow/runner.py) check the entire project.
 
 | Check | Required for a verified result |
 | --- | --- |
@@ -191,25 +197,39 @@ enforce the following conditions.
 
 ### When the project is checked again
 
-The skill uses `run --accept` to recheck the completed project before delivery.
-After delivery, [`verify NAME`](cli.md#verify-proof-edits) runs the
-[same check](../workflow/review/acceptance.py) on the current files in `stable/`.
+The skill uses `run --accept` to [rebuild a copy](../workflow/review/acceptance.py)
+in a temporary folder with the recorded libraries before delivery. After
+delivery, [`verify NAME`](cli.md#verify-proof-edits) repeats this check on
+the current files in `stable/`.
 
-StatFormalizer builds a copy in a temporary folder using the recorded library
-versions. It repeats the final Lean checks, compares the fingerprint with the
-saved approval and checks the audit records for any unused assumptions.
-It records the outcome in `acceptance.json`. This step uses no model calls.
+Both checks compare the fingerprint with the approval, confirm that the
+Auditor reviewed any unused assumptions and record the outcome in
+`acceptance.json`. They make no model calls.
+
+For an independent kernel check on Linux with bubblewrap, run `lake check`
+inside `formalizations/NAME/lean/`. See [Lake’s documentation](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/)
+for sandbox requirements.
 
 ## Results
 
-Check the run status in `result.json`. For a delivered or partial run, the
-report also shows the outcome of each requested result.
+When the statement preview appears, open `REPORT.html` to compare the Lean
+statements with the paper while proofs are pending. Refresh the same file
+after the run. A submission with finished proofs can go straight to the
+final report.
+
+**View changes** compares the first approval with the final statements,
+definitions and source links. Resuming preserves the original comparison.
+For a revision, **Previous** refers to the parent checkpoint. **Revision
+review** explains the Auditor's decisions even when the statements stayed
+the same.
+
+Check `terminal` in `result.json` for the run status.
 
 | Run status | What to do next |
 | --- | --- |
 | `delivered` | Every target passed verification. [Export](cli.md#export-for-submission) the project once its verified report is available. |
 | `partial` | Check which targets were proved, refuted or left open. [Resume](cli.md#resume-a-run) unfinished work. Only a delivered project can be exported. |
-| `needs_review` | Read `review_reason` in `result.json` and the latest audit findings. |
+| `needs_review` | Read `review_reason` in `result.json` and open the statement preview if available. |
 | `interrupted`, `timeout` or `incomplete` | [Resume from the latest checkpoint](#checkpoints-and-recovery) if available. |
 
 A [failed recheck](cli.md#verify-proof-edits) blocks export even though the
@@ -219,56 +239,48 @@ original run status stays the same. If only report rendering failed,
 ### Verified counterexamples
 
 A failed proof attempt leaves a claim open. To refute it, the Formalizer
-must prove the negation of the full statement in Lean, including all quantifiers.
+proves the negation of the full statement in a separate Lean declaration.
 For example, a single sample size where the bound fails for every constant
 refutes `∀ n, ∃ C, …`.
 
-The partial report distinguishes `counterexample_verified` from `incomplete`
-and `proved`. Select **View counterexample** to inspect the Lean proof.
-`COUNTEREXAMPLE.md` explains the construction for each refuted claim.
-
-<details>
-<summary>How the Formalizer records a counterexample</summary>
-
-For a claim `Foo.claim` stating `P`, the Formalizer leaves the original proof
-open and proves `Foo.claim_counterexample : ¬ P` using the allowed axioms.
-It records the witness in `DEVIATIONS.md` and explains it in the Lean
-docstring. After statement approval, `./wf finish --partial` checks the project
-and generates the partial report.
-
-</details>
+In the partial report, select **View counterexample** to inspect the proof.
+`COUNTEREXAMPLE.md` explains the construction.
 
 <details>
 <summary>Files in a run folder</summary>
 
 | Path | Contents |
 | --- | --- |
-| `REPORT.html` or `REPORT.md` | Full report for all targets, in HTML (default) or Markdown |
+| `REPORT.html` or `REPORT.md` | Interactive HTML report (default) or a Markdown record of statements and reviews |
 | `COUNTEREXAMPLE.md` | Witness and Lean references for verified counterexamples, when present |
 | `stable/` | Lean project, its Git history, proof plan and links to the source |
-| `result.json` | Outcomes and library versions. `workflow.report_file` names the report. `workflow.report_verified` is true only for a current verified delivery. |
+| `result.json` | Outcomes and library versions. `workflow.report_file` names the report and `workflow.report_verified` indicates a verified delivery. |
 | `acceptance.json` and `acceptance-facts.md` | Results of the independent Lean recheck requested by the skill, `--accept` or `verify` |
 | `input/` | Task instructions and the original files in `input/source/` |
-| `seeds/` | Starting files for each session |
 | `sessions/` | Prompts, logs and individual workspaces |
 | `audits/*.json` | Auditor verdicts and findings. The field `workflow.approved_audit` in `result.json` identifies the approval. |
+| `report/initial.json` | Approved statements and source links used for comparison |
 | `report/verified.json` or `report/partial.json` | Saved evidence for the delivered or partial report |
 | `resume.json` | Checkpoint, approval reference and unfinished assignments |
 
-Each active session reads a private copy of the paper in `Task/source/`.
-When the session finishes, StatFormalizer removes unchanged copies. The
-original stays in `input/source/` for review, recovery and export.
-
-Use [export](cli.md#export-for-submission) to share a verified project. The run
-folder also contains source files, prompts and private session logs.
+Keep this folder private. It contains the paper, prompts and session logs.
+Use [export](cli.md#export-for-submission) to share a verified project.
 
 </details>
 
 ## Checkpoints and recovery
 
-[Resuming a run](cli.md#resume-a-run) creates a new folder alongside the
-original. StatFormalizer uses `resume.json` to locate the latest checkpoint
-in `stable/` and [checks whether the approval still applies](../workflow/workspace/recovery.py).
+The Formalizer records proof decisions and failed approaches in `NOTES.md`.
+The coordinator saves checked versions in the private Git repository under
+`stable/`. To inspect them, run this command from the run folder.
+
+```sh
+git -C stable log --reverse --oneline --name-status
+```
+
+[Resuming](cli.md#resume-a-run) creates a new folder alongside the original.
+StatFormalizer uses `resume.json` to find the latest checkpoint and
+[checks whether its approval still applies](../workflow/workspace/recovery.py).
 
 | Saved state | Recovery |
 | --- | --- |
@@ -277,62 +289,27 @@ in `stable/` and [checks whether the approval still applies](../workflow/workspa
 | Changed input, mismatched dependencies or a failed integrity check | Stop recovery and report the mismatch. |
 
 Uncommitted edits from interrupted sessions arrive separately as drafts.
-The Formalizer receives its progress notes and the drafts for comparison.
-Returning Workers receive drafts from their own assignments. A draft enters
-`stable/` only after the corresponding checks pass.
-
-## Development
+The Formalizer receives its progress notes and drafts. Returning Workers
+receive drafts for their assignments. Changes enter `stable/` after verification.
 
 <details>
-<summary>Checkpoint history and file recovery</summary>
+<summary>How work is saved during a long proof</summary>
 
-From the run folder, inspect the private Git history of the checked project.
+Successful `./wf lean` and `./wf build` commands in the Formalizer workspace
+request a background project check. By default the coordinator runs at most
+one every five minutes. It saves changes when the check passes and the
+approved statements and correspondence still match.
 
-```sh
-git -C stable log --reverse --oneline --name-status
-```
-
-Successful `./wf lean` and `./wf build` commands in the Formalizer session request
-a background project check. StatFormalizer groups these requests and runs at most
-one background check every five minutes by default (`limits.checkpoint_interval_s`).
-A successful check saves changes if the approved statements and correspondence
-still match.
-
-Inside its workspace, the Formalizer can list checkpoints with `./wf history`,
-compare a file with `./wf diff REV FILE` and recover it with `./wf restore REV FILE`.
-A restore saves the displaced copy in the inbox and preserves the review and task state.
+The Formalizer can compare and restore individual files from earlier
+checkpoints. A restore keeps the displaced copy in the inbox and preserves
+the review and task state.
 
 </details>
 
-<details>
-<summary>Code layout</summary>
+## Testing
 
-Start with [cli.py](../workflow/cli.py) for commands and [runner.py](../workflow/runner.py)
-for the lifecycle of a proof run.
-
-| Package | Responsibility |
-| --- | --- |
-| [sessions](../workflow/sessions/) | Start and stop CLI sessions, log events and check available resources |
-| [lean](../workflow/lean/) | Prepare dependencies, search libraries, build projects and inspect declarations |
-| [coordination](../workflow/coordination/) | Read the blueprint, schedule Workers and check their changes before merging |
-| [review](../workflow/review/) | Compare statements with the source, check approvals and generate reports |
-| [workspace](../workflow/workspace/) | Capture inputs, save Git checkpoints, resume runs and export verified projects |
-
-</details>
-
-<details>
-<summary>Independent verification and tests</summary>
-
-The second build uses the locked library revisions and reuses compiled dependencies.
-Lake recomputes build hashes. Set `TMPDIR` to put temporary builds on local disk
-when working on a shared filesystem.
-
-For an independent kernel check on Linux with bubblewrap, run `lake check` inside
-`formalizations/NAME/lean/`. See [Lake’s documentation](https://lean-lang.org/doc/reference/latest/Build-Tools-and-Distribution/Lake/)
-for sandbox requirements.
-
-Run the tests from the StatFormalizer folder. Tests use scripted model sessions.
-Lean checks run when the Lean project is ready.
+Run the tests from the StatFormalizer folder. They use scripted model sessions
+and run Lean checks when the local project is ready.
 
 ```sh
 python3 -m unittest discover -s tests
@@ -344,5 +321,3 @@ To require the Lean checks, prepare the dependencies first.
 python3 -m workflow.cli init
 TEST_LOCAL_LEAN=1 python3 -m unittest discover -s tests -v
 ```
-
-</details>

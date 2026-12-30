@@ -64,6 +64,7 @@ def summarize(raw: dict, work: str) -> dict:
                               i['module'] or '', i['line'] or 0))
     hashes = {e['name']: [e['kind'], e['type_hash'], e['value_hash'], e['instance']] for e in entries}
     return {'hash': _digest(hashes), 'roots': roots, 'items': items, 'missing': missing, 'hashes': hashes,
+            'dependencies': {e['name']: e['dependencies'] for e in entries if 'dependencies' in e},
             'sorry_entries': [e['name'] for e in entries if e.get('uses_sorry')],
             'n_entries': len(entries), 'external': raw.get('external', []), 'our_axioms': raw.get('our_axioms', []),
             'decls': raw.get('decls', [])}
@@ -91,6 +92,10 @@ def unused_hypotheses(check: dict) -> list:
     return out
 
 
+def refuted_claims(surface: dict) -> set:
+    return {d['name'] for d in surface.get('decls', []) if d.get('refuted_by')}
+
+
 def problems(surface: dict, stage: str) -> list:
     out = []
     if surface.get('our_axioms'):
@@ -100,6 +105,10 @@ def problems(surface: dict, stage: str) -> list:
         out.append(f'{role} {name} uses sorry in the audited surface')
     if surface.get('missing'):
         out.append(f'trusted surface roots not found: {surface["missing"]}')
+    if stage in ('partial', 'final'):
+        for decl in surface['decls']:
+            if path := decl.get('refuted_path'):
+                out.append('Proof uses a refuted claim: ' + ' → '.join(path))
     if stage == 'final':
         for decl in surface['decls']:
             if decl['sorry']:
@@ -162,6 +171,30 @@ def render_report(surface: dict, status: str, notes: list = None) -> str:
     out = ['# Formalization report', '', status, '']
     if surface.get('notice'):
         out += [surface['notice'], '']
+    for finding in surface.get('findings', []):
+        out += ['## ' + str(finding.get('id') or 'Review finding'), '', finding['claim'], '']
+        for key, title in [('required_change', 'Requested change'), ('book_ref', 'Source'),
+                           ('lean_ref', 'Lean'), ('witness', 'Witness')]:
+            if finding.get(key):
+                out += [f"**{title}** · {finding[key]}", '']
+    if responses := surface.get('revision_responses'):
+        out += ['## Revision review', '']
+        for row in responses:
+            out += [f"**{row['id']} · {row['decision'].capitalize()}**", '', row['reason'], '']
+    previous = surface.get('compares_previous')
+    baseline = 'the previous version' if previous else 'initial approval'
+    if surface.get('statements_unchanged'):
+        out += [f'Statements and source correspondence are unchanged since {baseline}.', '']
+    if changes := surface.get('changes'):
+        out += [f'## Changes since {baseline}', '']
+        for change in changes['declarations']:
+            out += [f"### {change['kind']} · `{change['name']}`", '']
+            for key, label in [('before', 'Previous' if previous else 'Initial'), ('after', 'Current')]:
+                if change[key]:
+                    out += [label, '', '```lean', change[key], '```', '']
+        for row in changes['correspondence']:
+            out.append(f"- {row['target']} · Updated {', '.join(row['fields'])}")
+        out.append('')
     targets = {t['id']: t for t in surface.get('targets', [])}
     seen = set()
     credit = surface.get('attribution', {}).get('review', 'Auditor')
@@ -195,6 +228,11 @@ def render_report(surface: dict, status: str, notes: list = None) -> str:
             out += ['**Lean signature**', '', '```lean', i['lean_signature'], '```', '']
         for clause in i.get('clauses', []):
             out.append(f"- {clause['clause']} · {clause['classification']} · {clause['evidence']}")
+        for link in i.get('links', []):
+            where = link.get('definition', i['name'])
+            out += ['', f"**{link['phrase']}** · `{where}`", '', '```lean', link['lean'], '```', '']
+            if link.get('evidence'):
+                out += [link['evidence'], '']
         for b in i.get('binders', []):
             unused = ' (unused)' if b.get('is_prop') and b.get('effectively_used') is False else ''
             origin = 'Task scope' if b.get('binder') in review.get('task_binders', []) else b['classification']

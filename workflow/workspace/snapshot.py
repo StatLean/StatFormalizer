@@ -126,16 +126,21 @@ def preview(task):
         print('Check that the prepared task includes the original statements and definitions.', file=sys.stderr)
 
 
-def prepare_task(directory, source, targets):
+def prepare_task(directory, source, targets, *, pdf=None):
     """Build a self-contained source snapshot shared by every role and the final report."""
     path = Path(source).expanduser().resolve(strict=True)
     if not path.is_file() or path.suffix.lower() not in ('.pdf', '.txt', '.tex', '.md'):
         raise ValueError('--source must be a PDF, TXT, TeX or Markdown file')
     if not targets or not all(t.strip() for t in targets):
         raise ValueError('Provide --target for each result to formalize')
+    if pdf is not None:
+        pdf = Path(pdf).expanduser().resolve(strict=True)
+        if path.suffix.lower() != '.tex' or not pdf.is_file() or pdf.suffix.lower() != '.pdf':
+            raise ValueError('Use --pdf FILE.pdf with --source FILE.tex')
     task = Path(directory)
     book = task / 'source'
     book.mkdir(parents=True, exist_ok=False)
+    guidance = 'Check formulas against the PDF when available.'
     if path.suffix.lower() == '.pdf':
         shutil.copyfile(path, book / 'book.pdf')
         if shutil.which('pdftotext'):
@@ -145,12 +150,20 @@ def prepare_task(directory, source, targets):
         if not text.strip():
             raise ValueError('The source contains no readable text.')
         (book / 'book.txt').write_text(text, encoding='utf-8')
+        if path.suffix.lower() == '.tex':
+            guidance = (f'Use Task/source/tex/{path.name} and its included files for formulas, notation and labels. '
+                        'Task/source/book.txt expands literal includes and preserves macros.')
+            if pdf is not None:
+                shutil.copyfile(pdf, book / 'book.pdf')
+                guidance += (' Check the rendered formulas, numbering and pages against the PDF. '
+                             'If the versions differ, follow the TeX and record discrepancies in DEVIATIONS.md. '
+                             'Flag any unresolved interpretation in the audit.')
     ids = [f'T{i+1}' for i in range(len(targets))]
     atomic_json(task / 'targets.json', {'id': path.stem, 'targets': [{'id': t} for t in ids]})
     common = Path(AGENT, 'prompts/problem_common.md').read_text(encoding='utf-8')
     files = ', '.join('Task/source/' + item.name for item in sorted(book.iterdir()))
     lines = [f'# {path.name}', '', *(f'- {t} — {label}' for t, label in zip(ids, targets)), '',
-             f'Source: {files}. Check formulas against the PDF when available.', common]
+             f'Source: {files}. {guidance}', common]
     (task / 'PROBLEM.md').write_text('\n'.join(lines), encoding='utf-8')
     return str(task)
 
@@ -219,6 +232,13 @@ def verify_reviews(root, hashes):
             raise ValueError(f'Approval record changed: {name}')
 
 
+def check_revision(review, revision):
+    """Keep the private request bound to the review without publishing its text."""
+    expected = digest(revision) if revision else None
+    if review.get('revision_hash') != expected:
+        raise ValueError('The approval covers a different revision request.')
+
+
 def approvals(root, result, *, allow_partial=False):
     """Only the reader can use statement approval from a partial run."""
     details = result[WORKFLOW_DETAILS]
@@ -241,6 +261,8 @@ def approvals(root, result, *, allow_partial=False):
             raise ValueError(f'Approval {name} does not cover the delivered statements.')
         records[name] = review
     primary = records.pop(main)
+    if result.get('revision'):
+        check_revision(primary, result['revision'])
     return primary, next(iter(records.values()), None)
 
 

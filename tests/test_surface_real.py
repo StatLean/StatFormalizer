@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,6 +37,43 @@ def src(scale='m.σ', proof=PROOF_A):
 
 
 class RealSurface(RealLeanCase):
+    def test_only_verified_negations_block_proof_dependencies(self):
+        from workflow.lean.verify import task_verdict
+        w = self.workspace('refuted', """theorem bad : False := by sorry
+theorem pending : True := by sorry
+theorem other : True := by sorry
+""", {'T1': ['bad']})
+        # The witness is in a sibling module, outside both the task and the entry point.
+        Path(w, 'Formal/Negations.lean').write_text("""import Formal.Basic
+theorem bad_counterexample : ¬ False := id
+theorem pending_counterexample : ¬ True := by sorry
+theorem other_counterexample : ¬ False := id
+""")
+        helper = 'Formal/Bounds/Bridge.lean'
+        Path(w, helper).parent.mkdir()
+        Path(w, helper).write_text("""import Formal.Basic
+theorem bridge : True := False.elim bad
+""")
+        file = 'Formal/Bounds.lean'
+        Path(w, file).write_text("""import Formal.Bounds.Bridge
+theorem result : True := bridge
+""")
+        good = 'Formal/Good.lean'
+        Path(w, good).write_text("""import Formal.Basic
+theorem valid : True ∧ True := ⟨pending, other⟩
+""")
+        v = self.verifier('refuted')
+        batch = v.build_tree(w, roots=['bad'], files_decls={file: ['result'], helper: [], good: ['valid']})
+        self.assertTrue(batch['ok'], batch['build'])
+        self.assertEqual({d['name'] for d in batch['surface']['decls'] if d.get('refuted_by')}, {'bad'})
+        def verdict(path):
+            sig = batch['per'][path]
+            return task_verdict(sig, {}, list(sig['facts']), foreign_sorry_ok=True)
+        self.assertIn('result → bridge → bad', str(verdict(file)))
+        self.assertIn('bridge → bad', str(verdict(helper)))
+        self.assertEqual(verdict(good), [])
+        self.assertIn('result → bridge → bad', str(trusted.problems(batch['surface'], 'partial')))
+
     def test_private_definition_requires_a_review_and_a_complete_body(self):
         src = 'private def helper : Prop := True\ntheorem Formal.main : helper := trivial\n'
         check = self.run_check('private', src)
@@ -45,6 +83,7 @@ class RealSurface(RealLeanCase):
         self.assertIn(helper['name'], trusted.audit_items(surface))
         self.assertIn('private def helper', helper['source'])
         self.assertEqual(helper['line'], 1)
+        self.assertIn(helper['name'], surface['dependencies']['Formal.main'])
         incomplete = src.replace('True', 'by sorry').replace('trivial', 'by sorry')
         check = self.run_check('private-sorry', incomplete, 'statements')
         self.assertFalse(check['passed'])
@@ -68,6 +107,32 @@ theorem usedProof : (2 = 2) → 2 = 2 := keep
         check = self.verifier('aliases').check(work, 'final')
         self.assertTrue(check['passed'], check['problems'])
         self.assertCountEqual(trusted.unused_hypotheses(check), [(name, 1) for name in unused])
+
+    def test_integration_preserves_roots_and_checks_the_assignment(self):
+        w = self.workspace('integration', 'import Formal.Helper\ntheorem Formal.main : True := by sorry\n',
+                           {'T1': ['Formal.main']})
+        helper = 'Formal/Helper.lean'
+        Path(w, helper).write_text('theorem Formal.helper : True := trivial\n')
+        v = self.verifier('integration')
+        roots = ['Formal.main']
+        ref = v.build_tree(w, roots=roots)['surface']
+        with patch.object(v.sb, 'run', wraps=v.sb.run) as run:
+            check = v.build_tree(w, roots=roots, files_decls={helper: ['Formal.helper']})
+            self.assertEqual(run.call_count, 2)  # One build and one Lean inspection.
+        self.assertEqual(ref['hash'], check['surface']['hash'])
+        self.assertEqual(check['surface']['roots'], roots)
+        sig = check['per'][helper]
+        self.assertEqual(sig['own_sorry'], [])
+        self.assertEqual(sig['facts']['Formal.helper']['axioms'], [])
+        # The downstream module is visible from Formal but not from the assigned file.
+        wrong = v.build_tree(w, roots=roots, files_decls={helper: roots})
+        self.assertTrue(wrong['per'][helper]['facts']['Formal.main']['missing'])
+        detached = 'Formal/Helper/Detached.lean'
+        Path(w, detached).parent.mkdir()
+        Path(w, detached).write_text('theorem Formal.pending : True := by sorry\n')
+        batch = v.build_tree(w, roots=roots, files_decls={helper: ['Formal.helper'], detached: []})
+        self.assertEqual(batch['surface']['hash'], ref['hash'])
+        self.assertEqual(batch['per'][detached]['own_sorry'], ['Formal.pending'])
 
     def test_expression_identity_is_shared_by_audit_and_workers(self):
         src = 'theorem Formal.main : (1 : Nat) = 18446744073709551617 := by sorry\n'

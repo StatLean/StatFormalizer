@@ -7,9 +7,9 @@ import shutil
 
 from . import history, snapshot
 from ..common import atomic_json, atomic_write, read_json
-from ..coordination import contracts, scheduler
+from ..coordination import contracts, feedback, scheduler
 from ..lean.verify import formal_files
-from ..review import fidelity
+from ..review import fidelity, report, trusted
 
 
 def save(ep):
@@ -20,7 +20,12 @@ def save(ep):
     state = dict(checkpoint=ep.history.head, libraries=ep.libraries, source_hash=ep.source_hash,
                  formalizer=ep.formalizer.name if ep.formalizer else None,
                  approved=approval, approved_hash=ep.audit_hashes.get(approval), tasks=tasks,
+                 initial_hash=ep.initial_hash,
                  pending_alarms=sorted(ep.pending_alarms), mode=ep.mode, options=ep.resume_options)
+    if ep.revision:
+        state['revision'] = ep.revision
+    if ep.proof_guidance:
+        state['proof_guidance'] = ep.proof_guidance
     if state != ep.saved_state:
         atomic_json(Path(ep.root, 'resume.json'), state)
         ep.saved_state = state
@@ -58,6 +63,18 @@ def restore(ep, seed):
     if state['libraries'] != ep.libraries or state['source_hash'] != ep.source_hash:
         raise ValueError('The checkpoint requires the original task and Lean environment.')
     commit = state['checkpoint']
+    if ep.revise_feedback:
+        ep.revision = dict(parent=root.name, checkpoint=commit,
+                           feedback={f'R{i}': text for i, text in enumerate(ep.revise_feedback, 1)})
+    else:
+        ep.revision = state.get('revision')
+        ep.proof_guidance = ep.proof_guidance or state.get('proof_guidance')
+        if ep.revision and state.get('initial_hash'):
+            # A revision may be interrupted before it has its own approval.
+            ep.initial_hash = state['initial_hash']
+            baseline = report.comparison_snapshot(root, ep.initial_hash)
+            if baseline:
+                atomic_json(Path(ep.root) / report.INITIAL, baseline)
     for task in state.get('tasks', []):
         if (not contracts.TASK_ID.fullmatch(task['id']) or not history.source_path(task['file'])
                 or not task['file'].startswith('Formal/')):
@@ -67,13 +84,14 @@ def restore(ep, seed):
         if rel not in files:
             Path(seed, rel).unlink()
     _drafts(root, state, seed, files)
-    ep.log.emit('resume', parent=str(root), commit=commit)
+    ep.log.emit('revise' if ep.revise_feedback else 'resume', parent=str(root), commit=commit)
     reason = f'the user resumed checkpoint {commit[:12]} in a new run'
     name = state['approved']
     if name:
         snapshot.verify_reviews(root, {name: state['approved_hash']})
         src = root / 'audits' / (name + '.json')
         review = read_json(src, unique=True)
+        snapshot.check_revision(review, state.get('revision'))
     ep.history.record_files('Resume project ' + commit[:12], files)
     if not name or not review['fingerprint'].startswith(fidelity.FINGERPRINT_PREFIX):
         if name:
@@ -87,6 +105,13 @@ def restore(ep, seed):
         contracts.check_coverage(check, review)
     except contracts.Rejected as exc:
         return f'{reason}. {exc} Submit the statements for review'
+    if ep.revise_feedback:
+        # The parent is a comparison point only. No approval or assignments cross this boundary.
+        before = report.preview(ep.task, check, review, ep.libraries)
+        before['status'] = 'Previous statements'
+        before['revision_baseline'] = True
+        ep.initial_hash = report.save_initial(ep.root, before, check)
+        return f'the user requested a fresh review of checkpoint {commit[:12]}. Submit the statements for review'
     dst = Path(ep.root, 'audits', src.name)
     dst.parent.mkdir(exist_ok=True)
     shutil.copyfile(src, dst)
@@ -98,7 +123,11 @@ def restore(ep, seed):
     ep.pending_alarms = {tuple(item) for item in state['pending_alarms']}
     ep.mode = state['mode']
     ep.stable = dict(check['texts'])
+    ep.workers.refuted = trusted.refuted_claims(surface)
+    ep.inspection = feedback.inspection(ep.task, check, ep.history)
+    ep.record_check(check, 'resume')
     ep.live = seed
+    ep._preview(check, review, resume_hash=state.get('initial_hash'))
     assigned = []
     for task in state['tasks']:
         file = task['file']

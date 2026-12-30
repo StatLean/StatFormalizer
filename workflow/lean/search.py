@@ -1,22 +1,46 @@
-"""Select a local Stoogle index and expose a query-only socket to proof sessions."""
+"""Select a local Stoogle index and serve offline queries from proof sessions."""
 from __future__ import annotations
 
 import json
 import os
 import shutil
-import socketserver
 import subprocess
 import tempfile
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
-from ..common import read_json
+from ..common import atomic_json, read_json
+from .stoogle_mcp import StoogleServer
 
-QUERY_TIMEOUT = 90  # The proof session waits up to 100 seconds on the socket.
+QUERY_TIMEOUT = 90  # The proof session waits up to 100 seconds for a reply.
 HYBRID_PROBE_TIMEOUT = 180  # Allow for cold model loads before serving queries.
+
+
+def _fallback_output(command, env, timeout, stop):
+    """Let run shutdown interrupt a CLI fallback, including a cold model load."""
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          env=env, start_new_session=True) as proc:
+        try:
+            while not stop.is_set():
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                try:
+                    stdout, _ = proc.communicate(timeout=min(0.2, left))
+                except subprocess.TimeoutExpired:
+                    continue
+                if proc.returncode:
+                    raise subprocess.CalledProcessError(proc.returncode, command)
+                return stdout
+            raise TimeoutError('Stoogle CLI stopped or timed out')
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 @dataclass(frozen=True)
@@ -28,39 +52,64 @@ class Stoogle:
     mode: str = 'lexical'
     cpu_only: bool = False
 
-    def _run(self, operation: str, *args, timeout=QUERY_TIMEOUT):
+    @staticmethod
+    def environment():
         # The index and models are installed by the operator. A query must not fetch them.
-        env = dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
+        return dict(os.environ, HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1')
+
+    def command(self, operation, *args):
         # Stoogle auto-selects CUDA and reranks on GPU when the index has a reranker.
         options = ['--device', 'cpu', '--rerank', 'off'] if self.cpu_only else []
-        result = subprocess.run([self.executable, operation, '--index', str(self.index), *options, *args],
-                                capture_output=True, timeout=timeout, check=True, env=env, stdin=subprocess.DEVNULL)
-        data = json.loads(result.stdout)
+        return [self.executable, operation, '--index', str(self.index), *options, *args]
+
+    def validate_index(self, data):
         if not isinstance(data, dict) or data.get('commit') != self.commit:
             raise ValueError('Stoogle returned a different StatLean commit')
+        if data.get('mode') != self.mode:
+            raise ValueError('Stoogle returned a different index mode')
+        if data.get('corpus_sha256', self.checksum) != self.checksum:
+            raise ValueError('Stoogle corpus changed')
         return data
 
-    def _search(self, text: str, limit: int, *, timeout=QUERY_TIMEOUT):
+    def _run(self, operation: str, *args, timeout=QUERY_TIMEOUT, stop=None):
+        command = self.command(operation, *args)
+        if stop is None:
+            output = subprocess.run(command, capture_output=True, timeout=timeout, check=True,
+                                    env=self.environment(), stdin=subprocess.DEVNULL).stdout
+        else:
+            output = _fallback_output(command, self.environment(), timeout, stop)
+        return self.validate_index(json.loads(output))
+
+    def _search(self, text: str, limit: int, *, timeout=QUERY_TIMEOUT, stop=None):
         args = ('search', '--limit', str(limit), '--', text)
         tool = self
         start = time.monotonic()
         try:
-            data = tool._run(*args, timeout=timeout)
+            data = tool._run(*args, timeout=timeout, stop=stop)
         except subprocess.CalledProcessError:
             # CUDA can be visible but unusable. Share the query timeout with one CPU retry.
             remaining = timeout - (time.monotonic() - start)
             if self.mode != 'hybrid' or self.cpu_only or remaining <= 0:
                 raise
             tool = replace(self, cpu_only=True)
-            data = tool._run(*args, timeout=remaining)
+            data = tool._run(*args, timeout=remaining, stop=stop)
         if not isinstance(data.get('results'), list):
             raise ValueError('Invalid Stoogle results')
         return tool, data
 
-    def query(self, text: str) -> dict:
+    def query(self, text: str, *, server=None) -> dict:
         if not isinstance(text, str) or not text.strip() or len(text) > 2000 or '\x00' in text:
             raise ValueError('Invalid search query')
-        return self._search(text, 8)[1]
+        if server is None:
+            return self._search(text, 8)[1]
+        deadline = time.monotonic() + QUERY_TIMEOUT
+        data = server.search(text, deadline)
+        if data is not None:
+            return data
+        remaining = deadline - time.monotonic()
+        if server.stop.is_set() or remaining <= 0:
+            raise TimeoutError('Stoogle query stopped or timed out')
+        return self._search(text, 8, timeout=remaining, stop=server.stop)[1]
 
 
 def find_stoogle(libraries: dict, policy: bool | str, fallback=None, *, device: str = 'auto'):
@@ -115,7 +164,7 @@ def find_stoogle(libraries: dict, policy: bool | str, fallback=None, *, device: 
                 # An empty query skips lazy model loading, so exercise inference offline.
                 reason = 'Stoogle hybrid search failed offline. Check the index and cached models'
                 tool, probe = tool._search('theorem', 1, timeout=HYBRID_PROBE_TIMEOUT)
-                if probe.get('mode') != 'hybrid' or not probe['results']:
+                if not probe['results']:
                     continue
                 detail = 'GPU reranking' if probe.get('reranked') else 'no reranking'
                 if device == 'cpu':
@@ -130,34 +179,40 @@ def find_stoogle(libraries: dict, policy: bool | str, fallback=None, *, device: 
     return None, reason
 
 
-class _SearchRequest(socketserver.StreamRequestHandler):
-    timeout = 5
-
-    def handle(self):
-        try:
-            text = json.loads(self.rfile.readline(16384))
-            result = self.server.tool.query(text)
-        except (ValueError, OSError, RecursionError, subprocess.SubprocessError):
-            result = {'error': 'local index unavailable or invalid query'}
-        try:
-            self.wfile.write(json.dumps(result, ensure_ascii=False).encode() + b'\n')
-        except OSError:
-            pass  # The asking session may have ended.
+def _serve_queries(query, directory, stop):
+    while not stop.wait(0.1):
+        for request in directory.glob('*.query'):
+            if stop.is_set():
+                return
+            try:
+                if request.is_symlink() or not request.is_file():
+                    continue
+                with request.open('rb') as stream:
+                    text = json.loads(stream.read(16384))
+                result = query(text)
+            except (ValueError, OSError, RecursionError, subprocess.SubprocessError):
+                result = {'error': 'local index unavailable or invalid query'}
+            try:
+                request.unlink()
+                atomic_json(request.with_suffix('.reply'), result)
+            except OSError:
+                pass  # The session may have timed out.
 
 
 @contextmanager
 def serve_stoogle(tool):
-    """Expose a query socket to the proof sessions for one run."""
+    """Use a private run directory for local queries. Offline sandboxes can block Unix sockets."""
     if not tool:
         yield None
         return
     with tempfile.TemporaryDirectory(prefix='wf-search-', dir='/tmp') as directory:
-        with socketserver.UnixStreamServer(directory + '/stoogle.sock', _SearchRequest) as server:
-            server.tool = tool
-            thread = threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
-            thread.start()
-            try:
-                yield directory
-            finally:
-                server.shutdown()
-                thread.join()
+        server = StoogleServer(tool)
+        query = partial(tool.query, server=server)
+        thread = threading.Thread(target=_serve_queries, args=(query, Path(directory), server.stop), daemon=True)
+        thread.start()
+        try:
+            yield directory
+        finally:
+            server.stop.set()
+            thread.join()
+            server.close()

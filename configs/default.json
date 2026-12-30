@@ -30,7 +30,7 @@
   "limits": {
     "wall_s": null,
     "max_audits": 6,
-    "statement_audits": 3,
+    "statement_audits": 4,
     "branch_min": 3,
     "queue_min": 1,
     "worker_attempts": 3,

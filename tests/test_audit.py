@@ -17,6 +17,42 @@ ROW = {'declaration': 'Formal.main', 'binder': 1, 'decision': 'retain',
 
 
 class Coverage(unittest.TestCase):
+    def test_audit_without_revision_questions(self):
+        report = dict(verdict='PASS', reviewed_targets=[], items=[], findings=[])
+        self.assertEqual(contracts.assess_audit(report, [], [])['verdict'], 'PASS')
+        report['revision_responses'] = [
+            dict(id='T1', decision='retained', reason='The statement matches the source.')]
+        with self.assertRaisesRegex(contracts.Rejected, 'unknown or duplicate revision response'):
+            contracts.assess_audit(report, [], [])
+
+    def test_revision_coverage(self):
+        def assess(rows):
+            return contracts.assess_audit(dict(verdict='PASS', reviewed_targets=[], items=[], findings=[],
+                                               revision_responses=rows), [], [], revisions=['R1', 'R2'])
+
+        first = dict(id='R1', decision='corrected', reason='The strict inequality is restored.')
+        second = dict(id='R2', decision='retained', reason='Lemma 1 quantifies over natural numbers.')
+        self.assertEqual(assess([second, first])['verdict'], 'PASS')
+        for rows in ([first], [first, dict(second, decision='open')]):
+            result = assess(rows)
+            self.assertEqual(result['verdict'], 'INCOMPLETE')
+            self.assertEqual(result['unresolved_revisions'], ['R2'])
+        for bad in (first, dict(second, decision='ok'), dict(second, id='R3'), dict(second, reason='  ')):
+            with self.assertRaises(contracts.Rejected):
+                assess([first, bad])
+
+    def test_reserved_round_needs_documented_progress(self):
+        earlier = dict(stage='statements', valid=True, verdict='FAIL', missing_items=[], missing_targets=[],
+                       open_items=[], reviewed_targets=['A', 'B', 'C'], findings=[{'targets': ['A', 'B']}],
+                       fingerprint='before')
+        later = dict(earlier, fingerprint='after', findings=[{'targets': ['B']}])
+        self.assertTrue(contracts.narrowing_review(earlier, later))
+        for change in (dict(fingerprint='before'), dict(valid=False), dict(missing_items=['name']),
+                       dict(open_items=['name']), dict(verdict='INCOMPLETE'), dict(findings=[{}]),
+                       dict(findings=[{'targets': ['C']}]), dict(findings=earlier['findings'])):
+            with self.subTest(change=change):
+                self.assertFalse(contracts.narrowing_review(earlier, dict(later, **change)))
+
     def test_hypothesis_review_covers_exactly_the_targets_sharing_a_declaration(self):
         main, other = 'Formal.main', 'Formal.other'
         check = {'facts': {main: {'binders': [{'is_prop': True}]}},
@@ -93,6 +129,38 @@ def failed(s):
 
 
 class AuditGates(Base):
+    def test_reduced_scope_earns_one_full_correction_round(self):
+        targets = ['T1', 'T2']
+        Path(self.task, 'targets.json').write_text(json.dumps({'id': 'FX', 'targets': [{'id': t} for t in targets]}))
+
+        def author(s):
+            mapping = {t: ['Formal.main'] for t in targets}
+            record = read_json(Path(s.workspace, 'blueprint/fidelity.json'))['T1']
+            s.write('Task/mapping.json', json.dumps(mapping))
+            s.write('blueprint/fidelity.json', json.dumps({t: record for t in targets}))
+            for i in range(4):
+                s.write('Formal/Main.lean', str(i))
+                s.wf('audit')
+                wait_for(s, ['audit_result'])
+                self.assertEqual(Path(ep.root, 'REPORT.html').exists(), i == 3)
+            finish(s)
+
+        def review(s):
+            n = int(s.name.split('-')[-1])
+            issues = [{'targets': targets if n < 3 else ['T2'], 'class': 'delivery', 'claim': 'Missing clause'}]
+            report(s, 'FAIL' if n < 4 else 'PASS', issues if n < 4 else [])
+            path = Path(s.workspace, '.audit/report.json')
+            path.write_text(json.dumps(dict(read_json(path), reviewed_targets=targets)))
+
+        ep, _ = self.episode(0, {'formalizer': author, 'auditor': review})
+        result = ep.run()
+        self.assertEqual(result['audit_verdicts'], ['FAIL', 'FAIL', 'FAIL', 'PASS'])
+        self.assertEqual(result['terminal'], 'delivered')
+        initial = read_json(Path(ep.root, 'report/initial.json'))['reader']
+        self.assertEqual(initial['auditor'], 'auditor-4')
+        self.assertNotIn('findings', initial)
+        self.assertTrue(read_json(Path(ep.root, 'report/verified.json'))['statements_unchanged'])
+
     def test_failed_session_cannot_approve_direct_finish(self):
         ep, _ = self.episode(0, {'formalizer': finish, 'auditor': failed}, max_audits=1)
         result = ep.run()
@@ -115,6 +183,11 @@ class AuditGates(Base):
                              verifier=SurfaceVerifier(unused=True), max_audits=2)
         result = ep.run()
         self.assertEqual((result['terminal'], result['audit_verdicts']), ('needs_review', ['PASS', 'INCOMPLETE']))
+        html = Path(ep.root, 'REPORT.html').read_text()
+        data = json.loads(html.split('id="data">', 1)[1].split('</script>', 1)[0])
+        self.assertEqual(data['checks']['audit_stage'], 'alarm')
+        self.assertEqual(data['verdict'], 'INCOMPLETE')
+        self.assertTrue(all(item['review']['verdict'] == 'ok' for item in data['items']))
 
     def test_fixed_proof_still_needs_resolution_of_previous_alarm(self):
         verifier = SurfaceVerifier(unused=True)

@@ -240,14 +240,47 @@ class Scheduling(unittest.TestCase):
         for k in 'ABC':
             ep.workers.scheduler.submit(k, f'Formal/{k}.lean', [], [], 'card')
         ep.sessions, ep.jobs = [self.main], []
+        ep.stable_suspect, ep.audit_kind = False, None
         ep.workers.stub_pending, ep.finish = {'C'}, None
         ep.workers._start, ep.log, ep.deliver = Mock(), self.log, Mock()
         ep.remaining = lambda: 600
         return ep
 
-    def test_verification_priority_and_one_at_a_time(self):
+    def test_checked_task_can_start_during_another_check(self):
         ep = self.episode()
+        ep.jobs.append('checking A')
+        ep.workers.stub_pending.add('A')
+        ep.workers.poll()
+        ep.workers._start.assert_called_once_with(ep.workers.scheduler.tasks['B'])
+
+    def test_checks_do_not_exhaust_the_idle_queue_timeout(self):
+        ep = self.episode()
+        self.free.return_value = 1024
         ep.jobs.append('checking')
+        with patch('time.monotonic', side_effect=[0, 31, 62, 67]):
+            ep.workers.poll()
+            ep.workers.poll()
+            ep.jobs.clear()
+            ep.workers.poll()
+            ep.deliver.assert_not_called()
+            ep.workers._start.assert_not_called()
+            self.free.return_value = 50000
+            ep.workers.poll()
+        ep.workers._start.assert_called_once_with(ep.workers.scheduler.tasks['A'])
+
+    def test_change_review_pauses_new_launches(self):
+        ep = self.episode()
+        ep.audit_kind = 'change'
+        ep.workers.poll()
+        ep.workers._start.assert_not_called()
+        ep.audit_kind = None
+        ep.workers.poll()
+        ep.workers._start.assert_called_once_with(ep.workers.scheduler.tasks['A'])
+
+    def test_live_fallback_waits_for_checks(self):
+        ep = self.episode()
+        ep.stable_suspect = True
+        ep.jobs.append('refreshing')
         ep.workers.poll()
         ep.workers._start.assert_not_called()
         ep.jobs.clear()

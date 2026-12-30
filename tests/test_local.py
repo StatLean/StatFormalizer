@@ -388,8 +388,13 @@ theorem Formal.c : 2 = 4 := by sorry
 theorem Formal.c_counterexample : ¬ (2 = 4) := by sorry
 theorem Formal.d : 2 = 2 := by rfl
 theorem Formal.e : ∃ a : Nat, (∀ n : Nat, n ≤ a) ∧ (∀ n : Nat, a ≤ n) := by sorry
+theorem Formal.f.{x,y} : ∀ (_ : Type x) (_ : Type y), False := by sorry
+theorem Formal.f_counterexample.{u,v} : ¬ (∀ (_ : Type v) (_ : Type u), False) :=
+  fun h => h PUnit PUnit
+theorem Formal.g.{x} : ∀ (_ : Type x), False := by sorry
+theorem Formal.g_counterexample : ¬ (∀ (_ : Type), False) := fun h => h Unit
 ''')
-        mapping = {key: ['Formal.' + key] for key in 'abcde'}
+        mapping = {key: ['Formal.' + key] for key in 'abcdefg'}
         (self.src / 'Task').mkdir()
         (self.src / 'Task/mapping.json').write_text(json.dumps(mapping))
         task = {'targets': [{'id': key} for key in mapping]}
@@ -399,7 +404,8 @@ theorem Formal.e : ∃ a : Nat, (∀ n : Nat, n ≤ a) ∧ (∀ n : Nat, a ≤ n
         self.assertTrue(check['passed'], check['problems'])
         rows = outcomes(task, 'partial', check)
         self.assertEqual([r['status'] for r in rows],
-                         ['counterexample_verified', 'incomplete', 'incomplete', 'proved', 'incomplete'])
+                         ['counterexample_verified', 'incomplete', 'incomplete', 'proved', 'incomplete',
+                          'counterexample_verified', 'incomplete'])
         self.assertEqual(rows[0]['counterexamples'], ['Formal.a_counterexample'])
         neg = check['facts']['Formal.a']['counterexample']
         self.assertEqual(neg['doc'].strip(), 'Two and three are distinct.')
@@ -568,6 +574,11 @@ else:
             log = subprocess.check_output(['./wf','wait','--timeout','10'], text=True)
             if cmd + '_result' in log:
                 assert 'rejected' not in log and 'failed' not in log, log
+                if cmd == 'audit':
+                    output = subprocess.check_output(['./wf', 'status'], text=True)
+                    checked = json.JSONDecoder().raw_decode(output)[0]['inspection']
+                    assert not checked['stale'] and checked['targets_with_clean_axioms'] == 1, output
+                    assert checked['open_declarations'] == 0, output
                 break
 print('{"type":"turn.completed","usage":{"input_tokens":7}}')
 '''

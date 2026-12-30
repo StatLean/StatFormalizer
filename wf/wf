@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+from pathlib import Path
 import sys
 import time
 import uuid
@@ -49,8 +50,64 @@ def show(name):
     os.replace(p, os.path.join(READ, name))
 
 
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('duplicate JSON key')
+    return result
+
+
+def changed_files(expected):
+    """Compare only project inputs. Never open arbitrary paths from state.json."""
+    root = Path(HERE).resolve().parent
+    paths = [root / name for name in ('Formal.lean', 'Task/mapping.json', 'blueprint/fidelity.json', 'DEVIATIONS.md')]
+    missing = set(expected)
+    for folder, pattern in [('Formal', '*.lean'), ('blueprint/src', '*.tex')]:
+        directory = root / folder
+        try:
+            if directory.resolve() != directory:
+                yield folder
+                continue
+            paths.extend(p for p in directory.rglob(pattern)
+                         if folder == 'Formal' or str(p.relative_to(root)) in expected)
+        except (OSError, RuntimeError):
+            yield folder
+    for path in paths:
+        rel = str(path.relative_to(root))
+        try:
+            if not path.exists() and not path.is_symlink():
+                continue
+            missing.discard(rel)
+            if rel not in expected or path.resolve() != path or not path.is_file():
+                yield rel
+                continue
+            text = path.read_text(encoding='utf-8')
+            if rel.endswith('.json'):
+                text = json.dumps(json.loads(text, object_pairs_hook=unique_keys), sort_keys=True)
+            if hashlib.sha256(text.encode()).hexdigest() != expected[rel]:
+                yield rel
+        except (OSError, ValueError, RuntimeError):
+            yield rel
+    yield from missing
+
+
 def cmd_status(a):
     st = load('state.json', {})
+    checked = st.get('inspection')
+    if checked:
+        changed = changed_files(checked.pop('files'))
+        if a.details:
+            changed = sorted(set(changed))
+            checked['changed_files'] = changed
+        else:
+            checked['targets_with_clean_axioms'] = sum(t['axioms_ok'] for t in checked.pop('targets'))
+            checked['open_declarations'] = len(checked['open_declarations'])
+        checked['stale'] = checked['checkpoint'] != st['checkpoint'] or any(changed)
+    if not a.details and st.get('tasks'):
+        latest = {t['file']: t for t in st['tasks']}
+        st['verified_tasks'] = sum(t['state'] == 'verified' for t in latest.values())
+        st['tasks'] = [{k: t[k] for k in ('id', 'state', 'file', 'attempts')}
+                       for t in latest.values() if t['state'] not in ('verified', 'cancelled')]
     print(json.dumps(st, ensure_ascii=False, indent=1))
     n = len(unread())
     print(f'unread messages: {n}' + (' (run: ./wf inbox)' if n else ''))
@@ -73,8 +130,7 @@ def cmd_wait(a):
                 show(n)
             return
         time.sleep(2)
-    st = load('state.json', {})
-    print(f'no new message after {a.timeout}s; call ./wf wait again. state: {json.dumps(st, ensure_ascii=False)}')
+    print(f'no new message after {a.timeout}s; call ./wf wait again or check ./wf status.')
 
 
 def text_arg(a):
@@ -82,9 +138,6 @@ def text_arg(a):
         with open(a.note_file, encoding='utf-8') as f:
             return f.read()
     return getattr(a, 'note', None) or ''
-
-
-STOOGLE_SOCKET = load('session.json', {}).get('stoogle_socket', '')
 
 
 def search_online(tool, query):
@@ -102,14 +155,23 @@ def search_online(tool, query):
 
 
 def search_stoogle(query):
-    import socket
-
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(100)
-        client.connect(STOOGLE_SOCKET)
-        client.sendall(json.dumps(query, ensure_ascii=False).encode() + b'\n')
-        with client.makefile('rb') as reply:
-            return json.loads(reply.readline(2_000_000))
+    directory = load('session.json', {}).get('stoogle_dir')
+    if not directory:
+        raise ValueError('No local Stoogle service')
+    path = Path(directory) / uuid.uuid4().hex
+    request, reply = path.with_suffix('.query'), path.with_suffix('.reply')
+    path.write_text(json.dumps(query, ensure_ascii=False), encoding='utf-8')
+    path.rename(request)
+    try:
+        deadline = time.monotonic() + 100
+        while time.monotonic() < deadline:
+            if reply.is_file():
+                return json.loads(reply.read_text(encoding='utf-8'))
+            time.sleep(0.1)
+        raise TimeoutError('local Stoogle query timed out')
+    finally:
+        request.unlink(missing_ok=True)
+        reply.unlink(missing_ok=True)
 
 
 def cmd_search(a):
@@ -292,7 +354,9 @@ def main():
         p.set_defaults(fn=fn)
         return p
 
-    command('status', cmd_status)
+    p = command('status', cmd_status)
+    if p:
+        p.add_argument('--details', action='store_true', help='show target declarations, changed files and task details')
     command('inbox', cmd_inbox)
     p = command('wait', cmd_wait)
     if p:

@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workflow import cli, config  # noqa: E402
@@ -187,6 +187,26 @@ class Index(Installed):
             meta['mode'] = mode
         (folder / 'index.json').write_text(json.dumps(meta))
         return folder
+
+    def test_offline_stoogle_round_trip(self):
+        client = self.root / 'bin/wf'
+        client.parent.mkdir()
+        client.write_bytes((Path(__file__).resolve().parents[1] / 'wf/wf').read_bytes())
+        tool = Mock()
+        tool.query.side_effect = [{'results': [{'name': 'variance', 'module': 'Stats'}]}, ValueError()]
+        with search.serve_stoogle(tool) as directory:
+            session = dict(commands=['search'], search=['stoogle'], stoogle_dir=directory)
+            (self.root / 'session.json').write_text(json.dumps(session))
+            cmd = [sys.executable, str(client), 'search', 'stoogle', 'variance σ²']
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('variance — Stats', result.stdout)
+            tool.query.assert_called_once_with('variance σ²', server=ANY)
+            failed = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+            self.assertEqual(failed.returncode, 1)
+            self.assertIn('local index unavailable', failed.stderr)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+        self.assertFalse(Path(directory).exists())
 
     def test_ignores_current_if_another_installed_release_matches(self):
         self.install('current', commit='a' * 39 + 'f')

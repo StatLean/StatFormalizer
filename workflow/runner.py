@@ -23,7 +23,7 @@ from pathlib import Path
 from . import AGENT
 from .common import WORKFLOW_DETAILS, atomic_json, atomic_write, read_json, sha256_file, tree_manifest, utcnow
 from .config import DEFAULTS
-from .coordination import contracts, scheduler as sch
+from .coordination import contracts, feedback, scheduler as sch
 from .coordination.workers import WorkerPool
 from .lean.libraries import PINNED, check_packages
 from .lean.search import serve_stoogle
@@ -135,6 +135,7 @@ class Episode:
         self.accept_cfg = None
         self.resume_options = {}
         self.resume_from = self.saved_state = None
+        self.revise_feedback = self.proof_guidance = self.revision = None
         self.partial = False
         self.audit_hashes = {}
         self.pool = cf.ThreadPoolExecutor(max_workers=1, thread_name_prefix='verify')
@@ -172,6 +173,8 @@ class Episode:
         self.formalizer_tree = {}
         # Statement review and freeze
         self.frozen = None            # last approved surface and evidence
+        self.initial_hash = None
+        self.preview_file = None
         self.stmt_rounds = 0
         self.change_rounds = 0
         self.alarm_rounds = 0
@@ -186,6 +189,8 @@ class Episode:
         self.mode = None
         self.report_format, self.report_template = report_format, report_template
         self.last_final_check = None
+        self.inspection = self.last_check = None
+        self.history = None
 
     # ------------------------------------------------------------------ seeds
     def write_wf(self, seed: str, commands, role: str) -> None:
@@ -245,7 +250,7 @@ class Episode:
 
     def _auditor_seed(self, name: str, check: dict) -> str:
         seed = os.path.join(self.root, 'seeds', name)
-        self._export_checked(seed, check)
+        self._export_checked(seed, dict(check, blueprint={}))
         audit = os.path.join(seed, '.audit')
         os.makedirs(audit, exist_ok=True)
         atomic_write(os.path.join(audit, 'facts.md'), facts_markdown(check).encode('utf-8'))
@@ -256,6 +261,14 @@ class Episode:
                              trusted.surface_markdown(self.frozen['surface']).encode('utf-8'))
         for i, r in enumerate(self.audit_reports, 1):
             atomic_json(os.path.join(audit, f'previous-report-{i}.json'), r)
+        if self.revision and self.initial_hash and self.audit_kind != 'alarm':
+            prior = report.comparison_snapshot(self.root, self.initial_hash)
+            if prior and prior['reader'].get('revision_baseline'):
+                items = [dict(name=r['name'], review=r['review'],
+                              statement=r.get('full_type') or r.get('source') or r['type'])
+                         for r in prior['reader']['items']]
+                atomic_json(Path(audit, 'before-revision.json'),
+                            dict(items=items, mapping=prior['mapping'], fidelity=prior['fidelity']))
         return seed
 
     # ------------------------------------------------------------------ prompts
@@ -273,24 +286,45 @@ class Episode:
             text += '\n\n' + self.prompt('delegation.md', ATTEMPTS=self.limits.worker_attempts)
         if recovery:
             text += '\n\n' + self.prompt('recovery.md', REASON=recovery)
+        if self.revision and not self.frozen:
+            text += '\n\n## Revision questions\n\n' + json.dumps(self.revision['feedback'], ensure_ascii=False)
+        if self.proof_guidance:
+            text += ('\n\n## Proof strategy suggestions\n\nKeep the approved mathematical scope.\n\n'
+                     + json.dumps(self.proof_guidance, ensure_ascii=False))
         return self.proof_prompt(text)
 
     def proof_prompt(self, text: str) -> str:
+        text += '\n\n' + self.prompt('lean_style.md')
         if self.lean_lsp:
             text += '\n\n' + self.prompt('lean_lsp.md')
+        text += ('\n\n## Library search\n\nBefore developing a substantial proof, look for existing results '
+                 'that prove the goal or its main intermediate steps.')
         if self.libraries.get('statlean'):
-            text += ('\n\nStatLean ' + self.libraries['statlean'] + ' is installed. Look for reusable results in '
-                     '`.lake/packages/StatLean/StatLean` before proving new lemmas.')
+            text += f"\nStatLean {self.libraries['statlean']} is installed in `.lake/packages/StatLean/StatLean`."
         if self.search_tools:
-            uses = {'stoogle': 'local StatLean declarations', 'loogle': 'online Mathlib type patterns',
-                    'leanexplore': 'online Mathlib concept search'}
-            text += '\n\n## Search\n' + '\n'.join(
-                f"- `./wf search {tool} 'query'` for {uses[tool]}." for tool in self.search_tools)
+            hints = {
+                'leanexplore': "When you know the mathematics but not the Mathlib name, use natural language. "
+                               "`./wf search leanexplore 'continuity of a parameter integral'`",
+                'loogle': "For known constants or type patterns in Mathlib, use Loogle. "
+                          "`./wf search loogle 'Real.exp, _ ≤ _'`",
+            }
+            if 'stoogle' in self.search_tools:
+                if self.stoogle.mode == 'lexical':
+                    query = "Use distinctive mathematical keywords or known Lean identifiers. Try other terms if needed."
+                    example = 'sample mean variance'
+                else:
+                    query = "Search by mathematical concept or known Lean name."
+                    example = 'variance of a sample mean'
+                hints['stoogle'] = (f"For statistical results, search StatLean with Stoogle first. {query} "
+                                    f"`./wf search stoogle '{example}'`")
+            text += '\n\n' + '\n'.join(f'- {hints[tool]}' for tool in self.search_tools)
             if self.stoogle and self.stoogle.commit != self.libraries.get('statlean'):
                 text += f'\nStoogle indexes StatLean {self.stoogle.commit[:8]}. Names and types may have changed.'
-            text += '\nCheck candidates in the pinned local project with `#check` before use.'
             if 'loogle' in self.search_tools or 'leanexplore' in self.search_tools:
-                text += ' Use generic math queries online. Keep private source text and project code local.'
+                text += '\nUse generic math queries online. Keep private source text and project code local.'
+        text += ('\n\nUse narrow `rg -n` searches to inspect local definitions, nearby lemmas and examples. '
+                 'If no direct match appears, search for intermediate implications or equivalent formulations. '
+                 'Combine results when that simplifies the proof. Check signatures locally with `#check` and `./wf lean`.\n')
         return text
 
     def elapsed(self) -> float:
@@ -312,21 +346,39 @@ class Episode:
         rec = {'kind': kind, 't': utcnow(), 'text': text}
         if payload is not None:
             rec['data'] = payload
+        # Preflight failures can include long Lean errors before a report exists.
+        if attach is None and kind in ('audit_result', 'task_update') and len(text) > 2000:
+            attach = {'message': text}
+            rec['text'] = feedback.preview(text, 1200) + '\nRead the attachment for the complete message.'
         if attach is not None:
             rel = f'.wf/inbox/files/{name}.json'
             atomic_json(os.path.join(self.live, rel), attach)
             rec['path'] = rel
+        # Publish the state before the message that tells the Formalizer to act on it.
+        if kind in ('audit_result', 'task_update', 'check_result', 'finish_result'):
+            self.write_progress()
         atomic_json(os.path.join(self.live, '.wf', 'inbox', name + '.json'), rec)
         self.log.emit('inbox', name=name, kind=kind)
+
+    def write_progress(self, workspace=None):
+        last = self.audit_reports[-1] if self.audit_reports else None
+        head = self.history.head if self.history else None
+        st = {'worker_slots': self.worker_slots, 'seconds_left': self.seconds_left(),
+              'audits_used': self.audit_n, 'audits_allowed': self.limits.max_audits,
+              'audit_running': self.auditor is not None, 'finish': self.finish,
+              'tasks': self.workers.scheduler.summary() if self.worker_slots else [],
+              'checkpoint': head[:12] if head else None,
+              'checkpoint_title': self.history.revisions.get(head) if head else None,
+              'approved_by': self.frozen['report']['auditor'] if self.frozen else None,
+              'last_audit': {k: last[k] for k in ('auditor', 'stage', 'verdict')} if last else None,
+              'target_count': len(self.task['targets']), 'inspection': self.inspection,
+              'last_check': self.last_check}
+        atomic_json(Path(workspace or self.live, '.wf/state.json'), st)
 
     def write_state(self) -> None:
         if not self.live or not os.path.isdir(os.path.join(self.live, '.wf')):
             return
-        st = {'worker_slots': self.worker_slots, 'seconds_left': self.seconds_left(),
-              'audits_used': self.audit_n, 'audits_allowed': self.limits.max_audits,
-              'audit_running': self.auditor is not None, 'finish': self.finish,
-              'tasks': self.workers.scheduler.summary() if self.worker_slots else []}
-        atomic_json(os.path.join(self.live, '.wf', 'state.json'), st)
+        self.write_progress()
         for s in self.workers.running.values():
             if s.workspace and os.path.isdir(os.path.join(s.workspace, '.wf')):
                 cap = s.deadline - time.monotonic() if s.deadline is not None else None
@@ -354,6 +406,7 @@ class Episode:
             self.seed_manifest = tree_manifest(seed)
         # Resume checks may still read the first seed on a background thread.
         previous = self.live
+        self.write_progress(seed)
         spec = SessionSpec(name=f'formalizer-{n}', role='formalizer', prompt=self._formalizer_prompt(recovery),
                            move_source=not (n == 1 and self.resume_from),
                            stoogle_dir=self.stoogle_dir, lean_lsp=self.lean_lsp,
@@ -458,8 +511,16 @@ class Episode:
         except (OSError, ValueError) as exc:
             self.deliver('restore_result', f'Restore rejected. {exc}')
 
+    def record_check(self, check, stage):
+        issues = check.get('problems', []) or check.get('build', {}).get('first_errors', [])
+        self.last_check = dict(stage=stage, passed=check['passed'], issues=len(issues))
+        if issues:
+            self.last_check['first_issue'] = feedback.preview(issues[0], 240)
+
     def _checkpoint(self, title, check, *, milestone=False):
         self.history.record(title, check['texts'], check, milestone=milestone)
+        self.inspection = feedback.inspection(self.task, check, self.history)
+        self.workers.refuted = trusted.refuted_claims(check['surface'])
         self.stable = dict(check['texts'])
         if self.stable_suspect:
             self.log.emit('stable_refreshed')
@@ -496,6 +557,8 @@ class Episode:
         def done(result, _err):
             if self.history.head == head and self.live == live and not self.audit_kind:
                 self.stable_from_check(result, 'Save checked proof progress')
+                self.record_check(result, 'statements')
+                self.write_progress(live)
                 self.log.emit('progress_check', saved=self.history.head != head, problems=result['problems'])
 
         self.submit_job(check, done)
@@ -528,6 +591,7 @@ class Episode:
             self.log.emit('check_done', stage=stage, passed=result['passed'], problems=result['problems'])
             if self.history.head == head:
                 self.stable_from_check(result)
+            self.record_check(result, stage)
             if stage == 'final' and result['passed'] and h1 == h2:
                 self.final_reuse = (h1, result)
             lines = [f'Mechanical check ({stage}): {"PASS" if result["passed"] else "FAIL"}']
@@ -574,15 +638,19 @@ class Episode:
                  if self.audit_kind == 'alarm' else prompt_text('audit_items.md').strip())
         hypotheses = (prompt_text('audit_hypotheses.md').strip() if self.hypothesis_reviews else
                       'Check every binder as part of its declaration. Omit `reviewed_hypotheses`.')
+        note = self.audit_note
+        if self.revision and self.audit_kind != 'alarm':
+            note += '\n\nRevision questions\n\n' + json.dumps(self.revision['feedback'], ensure_ascii=False)
         spec = SessionSpec(name=name, role='auditor', seed_dir=seed, move_source=True,
                            model=self.model, effort=self.auditor_effort,
                            timeout_s=self.seconds_left(self.limits.auditor_timeout_s),
                            prompt=self.prompt('auditor.md', STAGE=self.audit_kind,
                                                TARGETS=json.dumps(self.audit_targets, ensure_ascii=False),
                                                ITEMS=items, HYPOTHESES=hypotheses,
-                                               NOTE='\n\n' + self.audit_note if self.audit_note else ''))
+                                               NOTE='\n\n' + note if note else ''))
         self.auditor = self.backend.start(spec)
         self.sessions.append(self.auditor)
+        self.write_progress()
         self.log.emit('session_start', name=name, role='auditor', stage=self.audit_kind)
 
     def poll_auditor(self) -> None:
@@ -597,8 +665,14 @@ class Episode:
                 raise contracts.Rejected(f'Auditor session {res.state} ({res.detail})')
             raw = read_json(os.path.join(s.workspace, '.audit', 'report.json'), unique=True)
             validated = contracts.validate_audit_report(raw, binders=fidelity.inventory(check))
+            if 'revision_hash' in validated or 'revision_ids' in validated:
+                raise contracts.Rejected('Only the host can identify the revision request.')
+            revision = self.revision if self.audit_kind != 'alarm' else None
+            questions = revision['feedback'] if revision else {}
             report = contracts.assess_audit(validated, self.audit_targets, self.audit_items,
-                                            hypotheses=self.hypothesis_reviews)
+                                            hypotheses=self.hypothesis_reviews, revisions=questions)
+            if revision:
+                report.update(revision_ids=list(questions), revision_hash=snapshot.digest(revision))
         except (OSError, ValueError) as e:
             report = {'verdict': 'INCOMPLETE', 'valid': False, 'findings': [], 'items': [],
                       'summary': f'No valid report: {e}', 'missing_items': self.audit_items,
@@ -618,9 +692,43 @@ class Episode:
         self.deliver('finish_result', f'Accepted ({reason}). End your turn now.')
 
     # ------------------------------------------------------------------ review and freeze
-    def _needs_review(self, reason: str) -> None:
+    def _preview(self, check, review, *, resume_hash=None):
+        """Write a reading copy without granting delivery or changing the approved checkpoint."""
+        try:
+            if review.get('stage') == 'alarm':
+                # This review covers only unused hypotheses on the frozen statements.
+                review = dict(review, items=self.frozen['report']['items'])
+            data = report.preview(self.task, check, review, self.libraries, reason=self.review_reason)
+            if resume_hash:
+                self.initial_hash = resume_hash
+            if self.initial_hash:
+                report.add_comparison(self.root, self.initial_hash, data, check,
+                                      resume_from=self.resume_from if resume_hash else None)
+            elif not self.review_reason:
+                self.initial_hash = report.save_initial(self.root, data, check)
+            self.preview_file = report.show_preview(self.root, data, self.report_format, self.report_template)
+            self.log.emit('statement_preview', file=self.preview_file, status=data['terminal'])
+        except Exception as exc:
+            self._retire_preview()
+            self.log.emit('report_error', error=repr(exc))
+        if self.preview_file and not self.review_reason and self.backend.runtime == 'local':
+            try:
+                print('Statement preview:', Path(self.root, self.preview_file), flush=True)
+            except OSError as exc:
+                self.log.emit('preview_notice_failed', error=str(exc))
+
+    def _retire_preview(self):
+        if self.preview_file:
+            Path(self.root, self.preview_file).unlink(missing_ok=True)
+            self.preview_file = None
+
+    def _needs_review(self, reason: str, check=None, review=None) -> None:
         self.terminal, self.review_reason = 'needs_review', reason
         self.log.emit('stop', reason=reason)
+        if check is not None:
+            self._preview(check, review)
+        else:
+            self._retire_preview()
 
     def check_candidate(self, live: str, stage: str) -> dict:
         result = self.verifier.check(live, stage)
@@ -640,6 +748,7 @@ class Episode:
         live = self.live
 
         def done(result, _err):
+            self.record_check(result, 'statements')
             self.log.emit('check_done', stage='statements', passed=result['passed'], problems=result['problems'],
                           before='audit')
             self.audit_kind = None
@@ -661,7 +770,8 @@ class Episode:
     def _begin_review(self, kind: str, check: dict) -> None:
         if self.audit_n >= self.limits.max_audits or (
                 kind == 'statements' and self.stmt_rounds >= self.limits.statement_audits):
-            self._needs_review(f'No audits left for the required {kind} review')
+            self._needs_review(f'No audits left for the required {kind} review', check,
+                               dict(verdict='INCOMPLETE', stage=kind, items=[]))
             return
         self.audit_kind = kind
         self.audit_check, self.audit_retried = check, False
@@ -683,12 +793,14 @@ class Episode:
         path = Path(self.root, 'audits', f'{s.name}.json')
         atomic_json(path, rep)
         self.audit_hashes[s.name] = sha256_file(path)
-        missing = rep['missing_items'] + rep['missing_targets'] + rep.get('missing_hypotheses', [])
+        missing = (rep['missing_items'] + rep['missing_targets'] + rep.get('missing_hypotheses', [])
+                   + rep.get('unresolved_revisions', []))
         findings = rep['findings']
         self.log.emit('audit_done', name=s.name, stage=kind, verdict=rep['verdict'], findings=len(findings),
                       missing_items=len(rep['missing_items']), missing_targets=len(rep['missing_targets']), valid=rep['valid'])
         exhausted = self.audit_n >= self.limits.max_audits
-        incomplete = missing and rep['valid'] and rep['verdict'] == 'INCOMPLETE' and not findings
+        open_revision = any(r['decision'] == 'open' for r in rep.get('revision_responses', []))
+        incomplete = missing and rep['valid'] and rep['verdict'] == 'INCOMPLETE' and not findings and not open_revision
         if (session_failed or incomplete) and not self.audit_retried and not exhausted:
             self.audit_retried = True
             if session_failed:
@@ -701,7 +813,10 @@ class Episode:
         self.audit_kind, self.audit_check = None, None
         if kind == 'statements':
             self.stmt_rounds += 1
-            exhausted |= self.stmt_rounds >= self.limits.statement_audits
+            left = self.limits.statement_audits - self.stmt_rounds
+            exhausted |= left <= 0
+            if left == 1 and self.stmt_rounds >= 2 and rep['verdict'] != 'PASS':
+                exhausted |= not contracts.narrowing_review(self.audit_reports[-2], rep)
         elif kind == 'change':
             self.change_rounds += 1
         elif kind == 'alarm':
@@ -710,16 +825,7 @@ class Episode:
 
         passed = rep['verdict'] == 'PASS'
         lines = [f'Audit {self.audit_n} ({kind}): {rep["verdict"]}']
-        if rep.get('summary'):
-            lines.append(str(rep['summary']))
-        for f in findings:
-            lines.append(f'[ADDRESS] {f.get("id", "")} ({f["class"]}) {f["claim"]}')
-            for k in ('book_ref', 'lean_ref', 'witness', 'required_change'):
-                if f.get(k):
-                    lines.append(f'    {k}: {f[k]}')
-        for label, entries in [('Missing coverage', missing), ('Drift', rep.get('drift')), ('Open', rep.get('open_items'))]:
-            if entries:
-                lines.append(f'{label}: {", ".join(entries)}')
+        lines.extend(feedback.audit_lines(rep, missing))
 
         if passed and kind != 'alarm':
             lines += self._freeze(check, rep)
@@ -727,10 +833,9 @@ class Episode:
             if kind in ('statements', 'change'):
                 self.audit_basis = (rep['fingerprint'], check.get('deviations')) if rep['verdict'] == 'FAIL' else None
             if exhausted:
-                self._needs_review(f'{kind} review ended with {rep["verdict"]} at the audit limit')
+                self._needs_review(f'{kind} review ended with {rep["verdict"]} at the audit limit', check, rep)
                 lines.append(self.review_reason)
             elif kind == 'statements':
-                left = self.limits.statement_audits - self.stmt_rounds
                 lines.append(f'Address the report and run ./wf audit again. {left} statement rounds left.')
             elif kind == 'change':
                 lines.append('Correct the change and run ./wf audit again, or revert to the frozen version.')
@@ -757,6 +862,7 @@ class Episode:
             return []
         number = int(report['auditor'].split('-')[-1])
         self._checkpoint(history.approval_title(number, revised=change), check, milestone=True)
+        self._preview(check, report)
         if change:
             return ['The change is accepted and the frozen version now includes it.']
         return ['Frozen: targets, dependencies, mapping and fidelity records.'] + self.workers.assign_modules(check)
@@ -781,6 +887,7 @@ class Episode:
         stage = 'partial' if partial else 'final'
 
         def done(result, _err):
+            self.record_check(result, stage)
             self.log.emit('check_done', stage=stage, passed=result['passed'], problems=result['problems'],
                           before='finish')
             if not result['passed']:
@@ -851,6 +958,7 @@ class Episode:
         try:
             report.publish(self.root, result, self.last_final_check, self.report_format, self.report_template, reviews)
         except Exception as exc:
+            self._retire_preview()
             self.log.emit('report_error', error=repr(exc))
 
     # ------------------------------------------------------------------ formalizer lifecycle
@@ -1032,15 +1140,19 @@ class Episode:
             'final_hash': fc.get('hash'), 'frozen_fingerprint': frozen.get('fingerprint'),
             'approved_audit': frozen.get('report', {}).get('auditor'),
             'open_findings': [f.get('id') or f['claim'] for f in last.get('findings', [])],
-            'report_verified': False, 'report_file': None,
+            'report_verified': False, 'report_file': None, 'initial_hash': self.initial_hash,
         }
         result['source_hash'] = self.source_hash
+        if self.revision:
+            result['revision'] = self.revision
         if self.terminal in ('delivered', 'partial'):
             try:
                 self._publish(result)
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 self._needs_review(str(exc))
                 result.update(terminal=self.terminal, review_reason=self.review_reason)
+        if self.terminal not in ('delivered', 'partial'):
+            result[WORKFLOW_DETAILS]['report_file'] = self.preview_file
         checkpoints.save(self)
         if self.resume_from:
             result['resumed_from'] = str(self.resume_from)

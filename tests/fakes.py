@@ -87,7 +87,7 @@ class SurfaceVerifier:
         return {'ok': True, 'reason': '', 'build': {'first_errors': []}, 'facts': facts, 'log_tail': '',
                 'own_sorry': [] if 'proved' in seen.get(file, '') else list(decls)}
 
-    def build_tree(self, live, overlay=None, *, roots=()):
+    def build_tree(self, live, overlay=None, *, roots=(), files_decls=None):
         """The whole tree fails to build when any file it sees says 'clash' (a helper lemma name clash)."""
         self.calls.append(('tree',))
         seen = self._texts(live)
@@ -95,7 +95,10 @@ class SurfaceVerifier:
             seen[rel] = read(src)
         bad = [rel for rel, t in seen.items() if 'clash' in t]
         h = hashlib.sha256(seen.get('Formal/Main.lean', '').encode()).hexdigest()
-        return {'ok': not bad, 'build': {'first_errors': [f'error: {r}: already declared' for r in bad]}, 'log_tail': '',
+        batch = self.signatures_many(live, files_decls or {}, overlay)
+        if not batch['ok']:
+            return batch
+        return {'ok': not bad, 'per': batch['per'], 'build': {'first_errors': [f'error: {r}: already declared' for r in bad]}, 'log_tail': '',
                 'surface': {'hash': h, 'hashes': {n: ['def', h, h] for n in self.items}}}
 
     def signatures_many(self, live, files_decls, overlay=None):
