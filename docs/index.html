@@ -159,6 +159,11 @@ header{border-bottom:1px solid var(--edge)}
 #review,.smallBtn{font-size:13px;font-weight:580;white-space:nowrap;color:var(--teal)}
 #review:hover,.smallBtn:hover,.mini a:hover,.part a:hover{text-decoration:underline}
 .dot{display:inline-block;width:7px;height:7px;background:#23806a;border-radius:50%;margin:0 7px 1px 0}
+#github{padding-block:10px}
+@media(max-width:560px){
+ .bar:has(#github:not([hidden])) :is(.brand,.push),#github .back{display:none}
+ #github{margin-left:auto;padding-left:8px;border-left:1px solid var(--edge);color:var(--fg)}
+}
 #review.partial{color:var(--ochre)}
 #review.partial .dot{background:currentColor}
 .outcome{display:inline-block;font:600 12px/1.5 system-ui,sans-serif;color:var(--teal);background:#e2f2eb;padding:2px 8px;border-radius:5px}
@@ -600,6 +605,7 @@ aside:has(.pair .scope,.groupScope){--panel-default:min(42dvh,280px)}
     </section>
   </div>
   <button id="review" aria-haspopup="dialog"><span class="dot"></span><span id="verdict"></span></button>
+  <a id="github" class="smallBtn" href="https://github.com/StatLean/StatFormalizer" aria-label="Back to GitHub" hidden><span class="back">Back to </span>GitHub <span aria-hidden="true">↗</span></a>
 </div>
 <div id="revisions" hidden>
   <select id="version" aria-label="Report version" hidden></select>
@@ -2087,6 +2093,7 @@ q('#verdict').textContent=pending && report.findings?.length?'Findings ('+report
   preview?'Details':partial?'Partial':report.terminal==='delivered'?'Verified':'Audit · '+report.verdict
 q('#review').classList.toggle('partial',partial || pending)
 q('#review').title='Review details'
+q('#github').hidden=location.protocol==='file:'
 for(const [i,t] of targets.entries()){
   if(!t.status) continue
   const button=node('button','resultLink',text('span',sourceTitles[i].menu),badge(t.status))
@@ -2184,7 +2191,7 @@ document.addEventListener('click', e => {
       return
     }
   }
-  if(!a || a.download || a.target==='_blank') return
+  if(!a || a.download || a.target==='_blank' || a.origin!==location.origin) return
   e.preventDefault()
   if(q('#findDialog').open) q('#findDialog').close()
   if(q('#scopeDialog').open) q('#scopeDialog').close()
