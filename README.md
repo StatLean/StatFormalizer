@@ -17,11 +17,12 @@ different proof of the same statement.
 An **interactive report** displays the source text and the Lean statement
 side by side. You can review the formalization offline without writing Lean code.
 
-[![The words “a measurable graph” and the matching Lean assumption hG highlighted side by side, with the definition and proof usage below.](docs/img/credible-set.png)](docs/index.html)
+**[Open the interactive report](https://statlean.github.io/StatFormalizer/#t0/0/b14)** · [Offline HTML](docs/index.html)
 
-**[Explore the example report](docs/index.html)** · Download the HTML file and
-open it in a browser. Select **a measurable graph** to highlight the Lean
-assumption `hG`, then open **Proof** to see where the argument uses it.
+[![The words “a measurable graph” and the matching Lean assumption hG highlighted side by side, with the definition and proof usage below.](docs/img/credible-set.png)](https://statlean.github.io/StatFormalizer/#t0/0/b14)
+
+The report opens with **a measurable graph** and its Lean counterpart
+`hG` highlighted. Select **Proof** to see where the argument uses it.
 
 ## Why StatFormalizer?
 
@@ -191,9 +192,9 @@ and builds the complete project with Lean.
 ## Example output
 
 The [credible set example](examples/credible-set.md) illustrates why the
-choice of probability measure matters. In the [report](docs/index.html),
-select the conclusion **P(G) ≥ 1 − γ** and open **Explanation**. The Lean
-expression `π ⊗ₘ K` denotes the joint law of the parameter and the data.
+choice of probability measure matters. Open the [conclusion **P(G) ≥ 1 − γ**](https://statlean.github.io/StatFormalizer/#t0/0/c1)
+in the report. The Lean expression `π ⊗ₘ K` denotes the joint law of the
+parameter and the data.
 The coverage bound averages over the prior. A bound for every fixed
 parameter would be stronger.
 
